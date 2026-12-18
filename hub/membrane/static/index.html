@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stellar Membrane</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<canvas id="stars"></canvas>
+<div id="login" class="hidden">
+  <div class="card login-card">
+    <div class="logo">✦ STELLAR <span>MEMBRANE</span></div>
+    <p class="muted">Enter the pairing token shown when the hub started<br>(or run <code>run_hub.py --show-token</code>).</p>
+    <input id="tokenInput" type="password" placeholder="Pairing token" autocomplete="off">
+    <button id="tokenBtn" class="btn primary">Connect</button>
+    <p id="loginErr" class="bad"></p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="logo">✦ STELLAR <span>MEMBRANE</span></div>
+    <nav id="tabs">
+      <button data-tab="overview" class="active">Overview</button>
+      <button data-tab="devices">Devices</button>
+      <button data-tab="alerts">Alerts <b id="alertBadge" class="badge hidden"></b></button>
+      <button data-tab="findings">Findings</button>
+      <button data-tab="traffic">Traffic</button>
+      <button data-tab="agents">Agents</button>
+      <button data-tab="exposure">Exposure</button>
+      <button data-tab="inspector">Inspector</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <div id="jobline" class="muted small"></div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<div id="modal" class="hidden"><div class="card modal-card"><button class="x" id="modalClose">✕</button><div id="modalBody"></div></div></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

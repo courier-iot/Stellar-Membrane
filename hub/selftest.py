@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Quick self-test of the hub (runs in GitHub Actions before the APK build). No network needed."""
+import os
+import sys
+import tempfile
+import time
+
+os.environ["MEMBRANE_DATA"] = tempfile.mkdtemp(prefix="membrane-test-")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from membrane import agents, alerts, audit, config, cve, db, dnsmon, inspector  # noqa: E402
+from membrane.server import app  # noqa: E402
+
+fails = 0
+
+
+def check(name, cond):
+    global fails
+    print(("  ok   " if cond else "  FAIL ") + name)
+    if not cond:
+        fails += 1
+
+
+cfg = config.load()
+db.conn()
+inspector.ensure_dirs()
+c = TestClient(app)
+H = {"X-Membrane-Token": cfg["token"]}
+
+check("ping works without token", c.get("/api/ping").status_code == 200)
+check("status needs token", c.get("/api/status").status_code == 401)
+check("status with token", c.get("/api/status", headers=H).status_code == 200)
+check("dashboard served", c.get("/").status_code == 200 and b"STELLAR" in c.get("/").content)
+check("public IPs can't be audited", c.post("/api/scan/audit", json={"ip": "8.8.8.8"}, headers=H).status_code == 400)
+
+# DNS parsing + heuristics
+pkt = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + b"\x07example\x03com\x00" + b"\x00\x01\x00\x01"
+check("DNS question parsed", dnsmon.parse_qname(pkt) == ("example.com", "A"))
+check("random domain flagged", dnsmon.looks_generated("x7qz9kpl2mw8vbn4tr.com"))
+check("normal domain not flagged", not dnsmon.looks_generated("photos.example.com"))
+
+# CVE banner parsing
+check("banner -> product", ("OpenSSH", "8.2p1") in cve.products_from_banner("SSH-2.0-OpenSSH_8.2p1 Ubuntu"))
+
+# Agent reports -> findings
+pc = {"agent_id": "pc-test", "kind": "pc", "hostname": "testpc", "ip": "192.168.50.5",
+      "firewall": {"enabled": False}, "updates_pending": 3,
+      "listening": [{"port": 6379, "addr": "0.0.0.0", "process": "redis", "exe": "/usr/bin/redis"}],
+      "connections": [{"process": "evil", "exe": "/tmp/evil", "raddr": "203.0.113.9", "rport": 4444}],
+      "net": {"bytes_sent": 1, "bytes_recv": 1}}
+r = c.post("/api/agent/report", json=pc, headers=H)
+check("PC report accepted", r.status_code == 200)
+titles = [f["title"] for f in c.get("/api/findings", headers=H).json()]
+check("firewall-off finding", any("firewall is off" in t for t in titles))
+check("risky listener finding", any("Redis" in t for t in titles))
+check("odd-port alert", any("port 4444" in a["title"] for a in c.get("/api/alerts", headers=H).json()))
+pc["firewall"] = {"enabled": True}
+c.post("/api/agent/report", json=pc, headers=H)
+titles = [f["title"] for f in c.get("/api/findings", headers=H).json()]
+check("fixed finding closes itself", not any("firewall is off" in t for t in titles))
+
+phone = {"agent_id": "android-test", "kind": "android", "hostname": "Pixel", "device_secure": False,
+         "adb_enabled": True, "patch_level": "2020-01-05", "accessibility": ["com.spy/.Svc"],
+         "apps": [{"pkg": "com.spy", "label": "Spy", "system": False, "installer": "",
+                   "perms": ["android.permission.READ_SMS", "android.permission.RECORD_AUDIO",
+                             "android.permission.ACCESS_BACKGROUND_LOCATION"]}]}
+check("phone report accepted", c.post("/api/agent/report", json=phone, headers=H).status_code == 200)
+titles = [f["title"] for f in c.get("/api/findings", headers=H).json()]
+check("no screen lock finding", any("no screen lock" in t for t in titles))
+check("accessibility finding", any("accessibility" in t for t in titles))
+check("stalkerware-style app finding", any("Spy" in t for t in titles))
+
+# Agent file requests are queued and handed back on the next report
+c.post("/api/inspector/request", json={"agent_id": "pc-test", "path": "/tmp/evil"}, headers=H)
+tasks = c.post("/api/agent/report", json=pc, headers=H).json()["tasks"]
+check("inspect request reaches agent", tasks and tasks[0]["path"] == "/tmp/evil")
+
+# Inspector (built-in triage only)
+sample = b"MZ\x90\x00 stratum+tcp://pool.example:3333 SetWindowsHookEx GetAsyncKeyState http://x.example/a"
+r = c.post("/api/inspector/upload?name=t.exe&deep=0", content=sample, headers=H)
+check("sample uploaded", r.status_code == 200)
+sha = r.json()["sha256"]
+for _ in range(50):
+    rep = c.get(f"/api/inspector/report/{sha}", headers=H)
+    if rep.status_code == 200:
+        break
+    time.sleep(0.1)
+rep = rep.json()
+check("triage flags miner + keylogger", rep.get("score", 0) >= 40 and rep["basic"]["type"] == "pe")
+check("deep dive refuses cleanly without REA/ReVa",
+      c.post(f"/api/inspector/deepdive/{sha}", json={"run_ai": False}, headers=H).status_code in (200, 400))
+
+score, _ = alerts.health_score()
+check("health score drops with findings", score < 100)
+check("audit rules loaded", 2375 in audit.RULES and len(audit.COMMON_PORTS) > 100)
+
+print(f"\n{'All good ✦' if not fails else f'{fails} check(s) failed'}")
+sys.exit(1 if fails else 0)

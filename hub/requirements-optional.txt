@@ -1,0 +1,4 @@
+# Desktop window instead of the browser
+pywebview>=5.0
+# YARA rules for the Binary Inspector (or install the yara CLI)
+yara-python>=4.5
