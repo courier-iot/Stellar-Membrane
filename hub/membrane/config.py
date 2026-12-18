@@ -50,6 +50,7 @@ DEFAULTS = {
     # AI features run on YOUR OWN model over an OpenAI-compatible API (Ollama, StellAI, llama.cpp, vLLM).
     # "local" = on, "off" = no AI (probes still work by hand). No cloud, ever.
     "ai_backend": "local",
+    "ai_source": "auto",                          # where the brain comes from: "stellai" (hand off) | "selfhosted" | "auto"
     "ai_base_url": "http://127.0.0.1:11434/v1",   # Ollama default; point at your DL380p / StellAI instead
     "ai_model": "qwen2.5:7b",
     "ai_api_key": "",                              # only if your endpoint needs one

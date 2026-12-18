@@ -235,11 +235,23 @@ VIEWS.testing = async () => {
   const [targets, runs, auto, cat] = await Promise.all([
     api("/api/targets"), api("/api/probe/runs?limit=40"), api("/api/automation/runs"), api("/api/probes")]);
   const probeOpts = Object.entries(cat.hub).map(([k, d]) => `<option value="${k}">${k} — ${esc(d)}</option>`).join("");
-  const on = cat.ai_ready && cat.ai_ready.enabled;
+  const air = cat.ai_ready || {};
+  const on = air.enabled;
+  const src = air.source || "auto";
+  const stFound = air.stellai && air.stellai.stellai_found;
   $("#view").innerHTML = `
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">AI device test</h2>
     <label class="small" style="display:flex;align-items:center;gap:6px">AI automation
       <input type="checkbox" id="aiToggle" ${on ? "checked" : ""} style="width:18px;height:18px"></label></div>
+    ${on ? `<div class="row" style="gap:8px;margin:4px 0 2px">
+      <span class="small muted">Brain:</span>
+      <button class="btn sm ${src === "stellai" ? "primary" : ""}" id="srcStellai">StellAI${stFound ? " ✓" : ""}</button>
+      <button class="btn sm ${src === "selfhosted" ? "primary" : ""}" id="srcSelf">Self-hosted model</button>
+    </div>
+    ${src === "selfhosted" ? `<div class="row" style="gap:6px"><input id="aiUrl" placeholder="http://127.0.0.1:11434/v1" value="${esc((air.model || {}).url || "")}" style="flex:1">
+      <input id="aiModel" placeholder="model e.g. qwen2.5:7b" value="${esc((air.model || {}).model || "")}" style="width:150px">
+      <button class="btn sm" id="srcSelfSave">Save</button></div>` : ""}
+    ${src === "stellai" && !stFound ? '<div class="small warn">StellAI not detected yet — start it on this machine or set its address in Settings.</div>' : ""}` : ""}
     <p class="small muted">Tell it what to try against your targets. It can see what the hub and phone see, and only runs the
     bounded probes on devices you've marked as yours. ${cat.ai_ready.claude ? "" : "<span class='warn'>Claude Code is not installed on the hub — it will prepare a session folder for you to run yourself.</span>"}</p>
     <textarea id="goal" placeholder="e.g. Check my ESP32 bulb (Targets) for an open web UI or default login, and see if my tablet shares any photos without a password."></textarea>
@@ -276,6 +288,9 @@ VIEWS.testing = async () => {
     show("testing");
   });
   const tog = $("#aiToggle"); if (tog) tog.onchange = async () => { await post("/api/automation/toggle", { on: tog.checked }); show("testing"); };
+  const sS = $("#srcStellai"); if (sS) sS.onclick = async () => { await post("/api/automation/toggle", { on: true, source: "stellai" }); show("testing"); };
+  const sH = $("#srcSelf"); if (sH) sH.onclick = async () => { await post("/api/automation/toggle", { on: true, source: "selfhosted" }); show("testing"); };
+  const sHS = $("#srcSelfSave"); if (sHS) sHS.onclick = async () => { await post("/api/automation/toggle", { on: true, source: "selfhosted", base_url: $("#aiUrl").value, model: $("#aiModel").value }); show("testing"); };
   $("#selfTest").onclick = async () => { $("#aiMsg").textContent = "Running pipeline self-test…"; await post("/api/probe/run", { probe: "self_loop" }); show("testing"); };
   $("#aiGo").onclick = async () => {
     const goal = $("#goal").value.trim(); if (!goal) { $("#aiMsg").textContent = "Say what to test first."; return; }

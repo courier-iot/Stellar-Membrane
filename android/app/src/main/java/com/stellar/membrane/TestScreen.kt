@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,10 @@ fun TestScreen() {
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var aiOn by remember { mutableStateOf(true) }
     var aiNote by remember { mutableStateOf("") }
+    var aiSource by remember { mutableStateOf("auto") }
+    var stellaiFound by remember { mutableStateOf(false) }
+    var aiUrl by remember { mutableStateOf("") }
+    var aiModelName by remember { mutableStateOf("") }
     val agentId = Prefs.agentId(ctx)
 
     fun load() = scope.io({ msg = it }) {
@@ -59,6 +64,9 @@ fun TestScreen() {
         phoneProbes = (0 until cat.getJSONArray("phone").length()).map { cat.getJSONArray("phone").getString(it) }.toSet()
         val ai = cat.optJSONObject("ai_ready")
         aiOn = ai?.optBoolean("enabled") ?: false
+        aiSource = ai?.optString("source") ?: "auto"
+        stellaiFound = ai?.optJSONObject("stellai")?.optBoolean("stellai_found") ?: false
+        ai?.optJSONObject("model")?.let { aiUrl = it.optString("url"); aiModelName = it.optString("model") }
         aiNote = if (ai == null || !aiOn) "AI automation is off."
             else {
                 val m = ai.optJSONObject("model")
@@ -95,6 +103,24 @@ fun TestScreen() {
                 Switch(checked = aiOn, onCheckedChange = { want -> scope.io({ msg = it }) { HubClient(ctx).automationToggle(want); load() } })
             }
             Text(aiNote, color = Muted, fontSize = 11.sp)
+            if (aiOn) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Brain:", color = Muted, fontSize = 12.sp)
+                    val selCol = ButtonDefaults.buttonColors(containerColor = Color(0x553DF2FF), contentColor = Color.White)
+                    val unCol = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Cyan)
+                    Button(onClick = { scope.io({ msg = it }) { HubClient(ctx).automationSource("stellai"); load() } },
+                        colors = if (aiSource == "stellai") selCol else unCol) { Text(if (stellaiFound) "StellAI ✓" else "StellAI") }
+                    Button(onClick = { scope.io({ msg = it }) { HubClient(ctx).automationSource("selfhosted"); load() } },
+                        colors = if (aiSource == "selfhosted") selCol else unCol) { Text("Self-hosted") }
+                }
+                if (aiSource == "selfhosted") {
+                    OutlinedTextField(aiUrl, { aiUrl = it }, label = { Text("Model endpoint (OpenAI-compatible)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(aiModelName, { aiModelName = it }, label = { Text("Model name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    NeonButton("Save model") { scope.io({ msg = it }) { HubClient(ctx).automationSource("selfhosted", aiUrl, aiModelName); load() } }
+                }
+                if (aiSource == "stellai" && !stellaiFound)
+                    Text("StellAI not detected yet — start it on the hub machine, or set its address in Settings.", color = sevColor("medium"), fontSize = 11.sp)
+            }
             Text("Tell it what to try against your targets. It only runs the bounded probes on devices you marked as yours, " +
                 "and shows results here and on the PC.", color = Muted, fontSize = 12.sp)
             OutlinedTextField(goal, { goal = it }, modifier = Modifier.fillMaxWidth().height(90.dp),

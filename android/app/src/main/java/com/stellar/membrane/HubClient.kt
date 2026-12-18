@@ -105,6 +105,9 @@ class HubClient(private val base: String, private val token: String) {
     fun automationRun(goal: String) = JSONObject(send("/api/automation/run", JSONObject().put("goal", goal)))
     fun automationRuns() = JSONArray(get("/api/automation/runs"))
     fun automationToggle(on: Boolean) = send("/api/automation/toggle", JSONObject().put("on", on))
+    fun automationSource(source: String, baseUrl: String? = null, model: String? = null) =
+        send("/api/automation/toggle", JSONObject().put("on", true).put("source", source)
+            .apply { if (baseUrl != null) put("base_url", baseUrl); if (model != null) put("model", model) })
 
     fun status() = JSONObject(get("/api/status"))
     fun alerts(since: Double = 0.0) = JSONArray(get("/api/alerts?limit=200&since=$since"))

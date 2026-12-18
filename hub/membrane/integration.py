@@ -19,7 +19,7 @@ CANDIDATE_BRAINS = [
     "http://127.0.0.1:1234/v1",    # LM Studio / llama.cpp
     "http://127.0.0.1:8080/v1",    # llama.cpp server
 ]
-STELLAI_PORTS = [8765, 8080, 5000, 8000]   # common StellAI hub ports; also tried on the tailnet
+STELLAI_PORTS = [8092, 8765, 8080, 5000, 8000]   # 8092 is StellAI's default hub port
 
 _cache = {"ts": 0, "data": None}
 
@@ -61,12 +61,9 @@ def _stellai_identity(base):
 
 
 def _find_brain():
-    """An OpenAI-compatible model endpoint to borrow. Prefers StellAI's if it exposes one."""
+    """An OpenAI-compatible model endpoint to borrow. When StellAI is here we use the same local model it runs
+    (Ollama, reachable without a key) rather than StellAI's own keyed /llm proxy."""
     stell = _find_stellai()
-    if stell:
-        for suffix in ("/v1", "/api/v1", ""):
-            if _try(stell, suffix + "/models" if suffix else "/v1/models"):
-                return stell.rstrip("/") + (suffix or "/v1"), stell
     for base in CANDIDATE_BRAINS:
         if _try(base):
             return base, stell
@@ -85,14 +82,20 @@ def detect(force=False):
 
 
 def effective_base_url():
-    """The model endpoint the AI features should use: the user's setting if they changed it, else whatever
-    StellAI/auto-detect finds, else the configured default."""
+    """The model endpoint the AI features use, per the chosen source:
+      selfhosted -> exactly the endpoint the user set;
+      stellai    -> StellAI's model if found, else the configured endpoint;
+      auto       -> the user's endpoint if they changed it, else whatever auto-detect finds."""
     configured = config.get("ai_base_url")
     default = config.DEFAULTS["ai_base_url"]
+    source = config.get("ai_source")
+    if source == "selfhosted":
+        return configured
+    if source == "stellai":
+        return detect().get("brain_url") or configured
     if configured and configured != default:
-        return configured            # user set it explicitly — respect that
-    found = detect().get("brain_url")
-    return found or configured
+        return configured
+    return detect().get("brain_url") or configured
 
 
 def notify_stellai(level, title, detail):

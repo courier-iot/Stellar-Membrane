@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.1
+### Added
+- When you switch AI automation on, a brain chooser appears (dashboard Testing tab and phone Test tab): use StellAI (auto-detected) or a self-hosted model you point at. StellAI handoff now detects StellAI on its default port 8092.
+### Removed
+- Nothing
+### Changed
+- Borrowing StellAI's brain now uses the same local model StellAI runs (Ollama), avoiding its key-protected proxy.
+
 ## v1.4.0
 ### Added
 - AI automation on/off switch on the Testing tab (dashboard) and Test tab (phone), plus a toggle endpoint.

@@ -295,8 +295,17 @@ def integration_feed():
 @app.post("/api/automation/toggle", dependencies=[A])
 async def automation_toggle(request: Request):
     b = await request.json()
-    config.update({"ai_backend": "local" if b.get("on") else "off"})
-    return {"on": config.get("ai_backend") != "off", "ready": automation.tools_ready()}
+    changes = {"ai_backend": "local" if b.get("on") else "off"}
+    if b.get("source") in ("stellai", "selfhosted", "auto"):
+        changes["ai_source"] = b["source"]
+        if b["source"] == "stellai":
+            changes["stellai_autodetect"] = True
+    if b.get("base_url"):
+        changes["ai_base_url"] = b["base_url"]
+    if b.get("model"):
+        changes["ai_model"] = b["model"]
+    config.update(changes)
+    return {"on": config.get("ai_backend") != "off", "source": config.get("ai_source"), "ready": automation.tools_ready()}
 
 
 # ---------- environment (what the hub + phone see) ----------

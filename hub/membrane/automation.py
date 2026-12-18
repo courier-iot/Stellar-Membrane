@@ -25,9 +25,10 @@ def runs(limit=30):
 
 def tools_ready():
     backend = config.get("ai_backend")
-    out = {"backend": backend, "enabled": backend != "off"}
+    out = {"backend": backend, "enabled": backend != "off", "source": config.get("ai_source")}
+    from . import integration
+    out["stellai"] = integration.detect()
     if backend != "off":
-        from . import integration, localai
+        from . import localai
         out["model"] = {"url": localai._endpoint(), "model": config.get("ai_model"), "reachable": localai.available()}
-        out["stellai"] = integration.detect()
     return out
