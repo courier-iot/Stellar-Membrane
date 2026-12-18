@@ -222,6 +222,23 @@ VIEWS.exposure = async () => {
   $("#bExp").onclick = () => scan("exposure");
 };
 
+// ---------- Wardrive ----------
+VIEWS.wardrive = async () => {
+  const ss = await api("/api/wardrive");
+  const tot = ss.reduce((a, s) => ({ wifi: a.wifi + s.wifi, open: a.open + s.security.Open, wep: a.wep + s.security.WEP }), { wifi: 0, open: 0, wep: 0 });
+  $("#view").innerHTML = `<div class="grid">
+    <div class="card stat"><div class="l">Sessions</div><div class="n">${ss.length}</div><div class="small muted">sent from the phone app (Drive tab)</div></div>
+    <div class="card stat"><div class="l">Wi-Fi logged</div><div class="n">${tot.wifi}</div><div class="small muted">per-session unique networks</div></div>
+    <div class="card stat"><div class="l">Open / WEP</div><div class="n warn">${tot.open} / ${tot.wep}</div><div class="small muted">networks anyone can join or break</div></div></div>
+    <div class="card"><h2>Sessions</h2><p class="small muted">Evil-twin checks use Settings → “My Wi-Fi names” and “My access points”. Files are WiGLE CSV 1.6.</p>
+    <table><tr><th>Session</th><th>Wi-Fi</th><th>Security mix</th><th>Bluetooth</th><th>Cells</th><th>Evil twins</th><th>Received</th><th></th></tr>
+    ${ss.map(s => `<tr><td class="mono small">${esc(s.name)}</td><td>${s.wifi}</td>
+      <td class="small">${Object.entries(s.security).map(([k, v]) => `${k} ${v}`).join(" · ")}</td><td>${s.ble + s.bt}</td><td>${s.cells}</td>
+      <td class="${s.twins.length ? "bad" : "good"}">${s.twins.length}</td><td class="small muted">${ago(s.received)}</td>
+      <td><a class="btn sm" href="/api/wardrive/file/${encodeURIComponent(s.name)}?token=${encodeURIComponent(TOKEN)}">CSV</a></td></tr>`).join("")
+      || '<tr><td colspan="8" class="muted">No sessions yet.</td></tr>'}</table></div>`;
+};
+
 // ---------- Inspector ----------
 VIEWS.inspector = async () => {
   const d = await api("/api/inspector"); const t = d.tools;
@@ -293,6 +310,7 @@ const FIELDS = [
   ["dns_enabled", "DNS monitor", "bool"], ["dns_port", "DNS port (restart needed)", "num"],
   ["dns_upstreams", "Upstream DNS servers", "list"], ["dns_rate_alert_per_min", "Alert above lookups/min per device", "num"],
   ["blocklist_urls", "Malware blocklist URLs", "list"], ["baseline_hours", "Learning period for new-program alerts (hours)", "num"],
+  ["my_ssids", "My Wi-Fi names (evil-twin watch)", "list"], ["my_bssids", "My access points (BSSIDs)", "list"],
   ["ghidra_home", "Ghidra folder", "text"], ["jadx_path", "jadx path", "text"], ["yara_path", "yara path", "text"],
   ["java_home", "Java (JDK 21+) folder", "text"],
   ["deepdive_engines", "Deep Dive engines", ["auto", "rea", "reva", "both"]],

@@ -47,7 +47,10 @@ DEFAULTS = {
     "rea_script": "",                 # path to rea-agents' scripts/rea.mjs (empty = auto-detect, incl. StellAI's tools)
     "java_home": "",                  # JDK 21+ for Ghidra/REA (empty = JAVA_HOME or system)
     "deepdive_timeout_min": 30,
-    "deepdive_engines": "auto",       # auto = REA first, ReVa only if REA is missing | rea | reva | both
+    "deepdive_engines": "auto",
+    # Wardriving (phone app): your Wi-Fi names and access points, for evil-twin checks
+    "my_ssids": [],
+    "my_bssids": [],       # auto = REA first, ReVa only if REA is missing | rea | reva | both
 }
 
 _lock = threading.Lock()

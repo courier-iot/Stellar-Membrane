@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, agents, alerts, audit, config, db, discovery, dnsmon, exposure, inspector, netutil, scheduler
+from . import __version__, agents, wardrive, alerts, audit, config, db, discovery, dnsmon, exposure, inspector, netutil, scheduler
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 app = FastAPI(title="Stellar Membrane", version=__version__, docs_url=None, redoc_url=None)
@@ -274,6 +274,44 @@ def inspector_report(sha: str):
     if not r:
         raise HTTPException(404, "No report")
     return r
+
+
+# ---------- wardriving (phone) ----------
+@app.post("/api/wardrive/upload", dependencies=[A])
+async def wardrive_upload(request: Request, name: str = "session.csv"):
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "Empty file")
+    return wardrive.save(name, data)
+
+
+@app.get("/api/wardrive", dependencies=[A])
+def wardrive_sessions():
+    return wardrive.sessions()
+
+
+@app.get("/api/wardrive/file/{name}", dependencies=[A])
+def wardrive_file(name: str):
+    p = wardrive.path_of(name)
+    if not p:
+        raise HTTPException(404, "No such session")
+    return FileResponse(p, media_type="text/csv", filename=os.path.basename(p))
+
+
+@app.get("/api/wardrive/mine", dependencies=[A])
+def wardrive_mine():
+    return {"ssids": config.get("my_ssids") or [], "bssids": config.get("my_bssids") or []}
+
+
+@app.post("/api/wardrive/event", dependencies=[A])
+async def wardrive_event(request: Request):
+    """Live warnings from the phone while wardriving (evil twins, trackers)."""
+    b = await request.json()
+    level = b.get("level") if b.get("level") in alerts.LEVELS else "medium"
+    title = str(b.get("title", ""))[:200]
+    alerts.alert(level, "wardrive", title, str(b.get("detail", ""))[:800],
+                 request.client.host if request.client else "", dedupe="wd:" + title, window_s=3600 * 6)
+    return {"ok": True}
 
 
 # ---------- settings ----------

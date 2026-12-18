@@ -11,6 +11,7 @@ A self-hosted security monitor for **your own** home network, PCs and phones, bu
 | **Self pen-test** | Scans your devices' ports (LAN addresses only) and flags risky services such as Telnet, open Redis, ADB, the Docker API and VNC. It also checks for weak or expired TLS, login pages served over plain HTTP, and possible CVEs matched from service versions (NVD). It **reports** weaknesses and never exploits them. |
 | **External exposure** | Shows your public IP, what Shodan's crawlers have already seen open on it (InternetDB, passive), and the ports your router opened by itself through UPnP. |
 | **Device agents** | The **PC agent** (Linux/Windows) reports firewall state, pending updates, listening ports and outbound connections. The **Android app** checks screen lock, debugging, root, patch age, accessibility/notification/device-admin access and sideloaded apps with broad permissions. |
+| **Wardriving (phone)** | Logs Wi-Fi on all bands, BLE, classic Bluetooth and cell towers with GPS position to **WiGLE CSV 1.6**. Location is GPS only, with no Google location services. You get a live radar, a channel analyzer, privacy zones (nothing is logged near home), an exclude list, and support for `_nomap`/`_optout`. Sessions can be shared, uploaded to WiGLE, or sent to the hub. It warns about **evil twins** of your networks and **item trackers moving with you** (AirTag/Find My, Tile, SmartTag, Chipolo). It never connects to anything. |
 | **Binary Inspector** | Runs **on demand only**. Hand it a program, APK or script and it returns hashes, embedded URLs/IPs, YARA matches, jadx for APKs and an optional Ghidra pass, with a 0–100 score and the reasons for it. |
 | **Deep Dive (AI)** | Runs **on demand only**. It hands the file to Claude Code with **REA** (default) or **ReVa**, using static tools only. The analysis is saved into the report. |
 
@@ -48,6 +49,14 @@ Use the hub's Tailscale IP if you want alerts away from home. To have a file ins
 ### See every device's traffic
 
 Set your **router's DNS server** to the hub PC's IP. Devices keep working normally: lookups are forwarded to Cloudflare (1.1.1.1) or Quad9 (9.9.9.9), and you can change the upstreams in Settings. If you only want to watch certain devices, set DNS on those devices instead.
+
+## Wardriving tips
+
+- Open the **Drive** tab, press **Start** and allow location (and Bluetooth on Android 12+). A notification stays up while it runs, with a Stop button.
+- Android limits apps to 4 Wi-Fi scans per 2 minutes. For faster scans, turn off **Developer options → Wi-Fi scan throttling**, then lower the scan interval in Drive → Setup.
+- In **Drive → Setup → My networks**, tap **Add the Wi-Fi I'm on**. You can also tap a network in the Live list and mark it as yours, or fill in **Settings → My Wi-Fi names** on the hub and use **Get from hub**.
+- Add a **privacy zone** at home before uploading anything to WiGLE.
+- Files are named `YYYY-MM-DD_<id>_ms__N.csv`, the same pattern as wardriver rev3.
 
 ## Binary Inspector tools (optional, all free)
 

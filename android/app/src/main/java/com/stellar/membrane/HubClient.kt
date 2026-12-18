@@ -82,6 +82,17 @@ class HubClient(private val base: String, private val token: String) {
         return JSONObject(read(c))
     }
 
+    fun uploadWardrive(file: java.io.File): JSONObject {
+        val c = open("/api/wardrive/upload?name=" + URLEncoder.encode(file.name, "UTF-8"), "POST", "text/csv")
+        c.doOutput = true
+        c.readTimeout = 300000
+        c.setFixedLengthStreamingMode(file.length())
+        c.outputStream.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
+        return JSONObject(read(c))
+    }
+
+    fun myNetworks() = JSONObject(get("/api/wardrive/mine"))
+
     fun status() = JSONObject(get("/api/status"))
     fun alerts(since: Double = 0.0) = JSONArray(get("/api/alerts?limit=200&since=$since"))
     fun findings() = JSONArray(get("/api/findings"))

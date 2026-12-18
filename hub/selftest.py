@@ -92,6 +92,24 @@ check("triage flags miner + keylogger", rep.get("score", 0) >= 40 and rep["basic
 check("deep dive refuses cleanly without REA/ReVa",
       c.post(f"/api/inspector/deepdive/{sha}", json={"run_ai": False}, headers=H).status_code in (200, 400))
 
+# Wardrive session upload + evil-twin check
+config.update({"my_ssids": ["HomeNet"], "my_bssids": ["aa:bb:cc:dd:ee:01"]})
+wcsv = ("WigleWifi-1.6,appRelease=test\n"
+        "MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n"
+        "aa:bb:cc:dd:ee:01,HomeNet,[WPA2-PSK-CCMP][ESS],2026-12-18 00:00:00,6,2437,-40,50.45,-104.6,570,5,,,WIFI\n"
+        "66:66:66:66:66:66,HomeNet,[ESS],2026-12-18 00:00:05,6,2437,-55,50.45,-104.6,570,5,,,WIFI\n"
+        "11:22:33:44:55:66,\"Cafe, Free\",[ESS],2026-12-18 00:00:09,36,5180,-70,50.46,-104.61,570,5,,,WIFI\n"
+        "c0:ff:ee:00:00:01,[Tile],Misc [LE],2026-12-18 00:00:09,0,,-70,50.46,-104.61,570,5,,,BLE\n"
+        "302720_1234_5678,Carrier,LTE;ca,2026-12-18 00:00:09,1850,,-90,50.46,-104.61,570,5,,,LTE\n")
+r = c.post("/api/wardrive/upload?name=2026-12-18_test_ms__1.csv", content=wcsv.encode(), headers=H).json()
+check("wardrive session parsed", r.get("wifi") == 3 and r["security"]["Open"] == 2 and r["ble"] == 1 and r["cells"] == 1)
+check("evil twin found (open AP using HomeNet)", r.get("twins") == ["66:66:66:66:66:66"])
+check("known AP not flagged", "aa:bb:cc:dd:ee:01" not in r.get("twins", []))
+check("session listed + downloadable", c.get("/api/wardrive", headers=H).json()[0]["name"].endswith(".csv")
+      and c.get("/api/wardrive/file/2026-12-18_test_ms__1.csv", headers=H).status_code == 200)
+check("phone live event becomes alert", c.post("/api/wardrive/event", json={"level": "high", "title": "A Tile seems to be travelling with you"}, headers=H).status_code == 200
+      and any("Tile" in a["title"] for a in c.get("/api/alerts", headers=H).json()))
+
 score, _ = alerts.health_score()
 check("health score drops with findings", score < 100)
 check("audit rules loaded", 2375 in audit.RULES and len(audit.COMMON_PORTS) > 100)
