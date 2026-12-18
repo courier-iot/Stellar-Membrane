@@ -13,7 +13,7 @@ A self-hosted security monitor for **your own** home network, PCs and phones, bu
 | **Device agents** | The **PC agent** (Linux/Windows) reports firewall state, pending updates, listening ports and outbound connections. The **Android app** checks screen lock, debugging, root, patch age, accessibility/notification/device-admin access and sideloaded apps with broad permissions. |
 | **Wardriving (phone)** | Logs Wi-Fi on all bands, BLE, classic Bluetooth and cell towers with GPS position to **WiGLE CSV 1.6**. Location is GPS only, with no Google location services. You get a live radar, a channel analyzer, privacy zones (nothing is logged near home), an exclude list, and support for `_nomap`/`_optout`. Sessions can be shared, uploaded to WiGLE, or sent to the hub. It warns about **evil twins** of your networks and **item trackers moving with you** (AirTag/Find My, Tile, SmartTag, Chipolo). It never connects to anything. |
 | **Binary Inspector** | Runs **on demand only**. Hand it a program, APK or script and it returns hashes, embedded URLs/IPs, YARA matches, jadx for APKs and an optional Ghidra pass, with a 0–100 score and the reasons for it. |
-| **Deep Dive (AI)** | Runs **on demand only**. It hands the file to Claude Code with **REA** (default) or **ReVa**, using static tools only. The analysis is saved into the report. |
+| **Deep Dive (AI)** | On demand. Your **own model** analyses the file. If the hub has the RAM and a RE engine (REA/ReVa + Ghidra) is installed, the model drives its static tools; otherwise it stays "light" and reasons over the triage. No Claude. |
 | **Active testing (your devices)** | Point it at a device you own — a tablet, router, or hand-built ESP32 — and it runs **bounded probes**: connect, web-UI check, default-login check, MQTT anonymous check, and `grab_proof` (pulls one small file as proof of open access, then stops). Targets must be marked yours; public addresses are always refused. A `self_loop` probe tests the whole pipeline against a loopback server, touching no real device. |
 | **AI-driven testing** | Runs on **your own model by default** (Ollama / StellAI / llama.cpp over an OpenAI-compatible API) — no Claude and no internet. Tell it in plain words what to try ("check my ESP bulb for an open web UI or default login; see if my tablet shares photos without a password"). It can see what the hub and phone see, and runs only the bounded probes against the targets you added — no shell. Works from the hub for LAN devices, and from the phone for devices only the phone can reach (an ESP on its own Wi-Fi). Reports show on the PC and the phone. |
 | **Tailscale** | Pair the phone and hub over your tailnet so it works away from home, the same way StellAI does. The hub shows its Tailscale address for pairing. |
@@ -76,15 +76,22 @@ Example goals:
 
 Rules that cannot be turned off: a target must be marked yours; active probes only run against private, Tailscale or link-local addresses (never public); `grab_proof` is size-capped and pulls one file; nothing is ever run on the target; every run is logged and shown on both the PC and the phone. The AI gets only the probe tools — no shell, no file access — and can only touch targets you added.
 
-### Runs independently
+### Runs independently — no Claude, no cloud
 
-The whole core — discovery, DNS/traffic, the self pen-test, exposure, agents, wardriving and the active probes — is plain Python and Kotlin on your own hardware. Nothing calls out. The only AI feature, the test runner, uses a backend you choose in **Settings → AI backend**:
+Everything runs on your own hardware. There is **no connection to Claude or any outside service** anywhere in the app. The AI features (device testing and Deep Dive) use **your own model** over an OpenAI-compatible API, with the whole agent loop in-process on the hub — the only thing it ever contacts is the model endpoint you point it at.
 
-- **local** (default): your own model over an OpenAI-compatible endpoint. Point `ai_base_url` at Ollama (`http://127.0.0.1:11434/v1`), your StellAI/DL380p, or a llama.cpp/vLLM server, and set `ai_model`. The agent loop runs in-process on the hub; the only thing it contacts is that endpoint. Use a tool-calling model (e.g. a recent Qwen).
-- **claude**: use Claude Code if you happen to have it installed on the hub.
-- **off**: no AI at all — you still run probes by hand.
+- **AI switch:** flip AI automation on/off right on the Testing tab (dashboard) and Test tab (phone), or with `ai_backend` (local / off) in Settings.
+- **Your model:** set `ai_base_url` (Ollama default `http://127.0.0.1:11434/v1`, or your DL380p / llama.cpp / vLLM) and `ai_model` to a tool-calling model such as a recent Qwen.
+- **Deep Dive** also runs on your model. It uses REA/ReVa + Ghidra only when they're installed and the box has the RAM (`deepdive_min_ram_gb`); otherwise it stays light.
 
-The Binary Inspector's triage (YARA, Ghidra, jadx) is fully local too; only its optional Deep Dive uses REA/ReVa through Claude Code, and you can leave that unused.
+### Handoff with StellAI
+
+If StellAI is running on the same machine or your tailnet, Membrane finds it and hands off, the same way StellAI works with Starseed:
+
+- **Borrows Stella's brain:** with auto-detect on (default), Membrane uses StellAI's model for its own AI testing, so you don't run a second model. Leave `ai_base_url` at its default to let this happen, or set `stellai_url` explicitly.
+- **Feeds Stella:** StellAI can pull Membrane's health and findings from `GET /api/integration/feed`, and Membrane sends high/critical alerts to StellAI (`stellai_share_alerts`) so Stella knows when something's wrong.
+
+The Binary Inspector's triage (YARA, Ghidra, jadx) is fully local too.
 
 ### Pairing over Tailscale
 

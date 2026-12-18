@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +47,8 @@ fun TestScreen() {
     var goal by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var aiOn by remember { mutableStateOf(true) }
+    var aiNote by remember { mutableStateOf("") }
     val agentId = Prefs.agentId(ctx)
 
     fun load() = scope.io({ msg = it }) {
@@ -54,6 +57,16 @@ fun TestScreen() {
         val cat = h.probeCatalogue()
         hubProbes = cat.getJSONObject("hub").keys().asSequence().toList()
         phoneProbes = (0 until cat.getJSONArray("phone").length()).map { cat.getJSONArray("phone").getString(it) }.toSet()
+        val ai = cat.optJSONObject("ai_ready")
+        aiOn = ai?.optBoolean("enabled") ?: false
+        aiNote = if (ai == null || !aiOn) "AI automation is off."
+            else {
+                val m = ai.optJSONObject("model")
+                val stell = ai.optJSONObject("stellai")
+                val hand = if (stell?.optBoolean("stellai_found") == true) " · handing off to StellAI" else ""
+                if (m?.optBoolean("reachable") == true) "Using your model ${m.optString("model")}$hand"
+                else "Your model at ${m?.optString("url") ?: "?"} isn't answering — set it in Settings, or start StellAI"
+            }
     }
     androidx.compose.runtime.LaunchedEffect(Unit) { load() }
 
@@ -75,7 +88,13 @@ fun TestScreen() {
 
     Column {
         PanelCard {
-            Title("AI device test")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Title("AI device test")
+                Spacer(Modifier.weight(1f))
+                Text("AI", color = Muted, fontSize = 12.sp)
+                Switch(checked = aiOn, onCheckedChange = { want -> scope.io({ msg = it }) { HubClient(ctx).automationToggle(want); load() } })
+            }
+            Text(aiNote, color = Muted, fontSize = 11.sp)
             Text("Tell it what to try against your targets. It only runs the bounded probes on devices you marked as yours, " +
                 "and shows results here and on the PC.", color = Muted, fontSize = 12.sp)
             OutlinedTextField(goal, { goal = it }, modifier = Modifier.fillMaxWidth().height(90.dp),

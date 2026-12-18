@@ -41,19 +41,23 @@ DEFAULTS = {
     "yara_path": "",                  # path to the yara CLI (empty = yara-python or PATH)
     "inspect_timeout_min": 20,
     "inspect_max_mb": 300,
-    # ReVa Deep Dive (on demand): AI-driven Ghidra analysis through Claude Code + ReVa MCP
-    "claude_path": "",                # Claude Code CLI (empty = look on PATH)
+    # Deep Dive reverse-engineering engines (driven by your local model, never Claude)
     "reva_command": "mcp-reva",       # ReVa headless MCP command (uv tool install reverse-engineering-assistant)
+    "deepdive_min_ram_gb": 6,         # below this, Deep Dive stays light (model reads the triage) instead of running Ghidra
     "rea_script": "",                 # path to rea-agents' scripts/rea.mjs (empty = auto-detect, incl. StellAI's tools)
     "java_home": "",                  # JDK 21+ for Ghidra/REA (empty = JAVA_HOME or system)
     "deepdive_timeout_min": 30,
-    # AI-driven testing backend. "local" = your own model over an OpenAI-compatible API (Ollama, StellAI,
-    # llama.cpp, vLLM...). "claude" = Claude Code if you have it installed. "off" = no AI, probes only.
+    # AI features run on YOUR OWN model over an OpenAI-compatible API (Ollama, StellAI, llama.cpp, vLLM).
+    # "local" = on, "off" = no AI (probes still work by hand). No cloud, ever.
     "ai_backend": "local",
     "ai_base_url": "http://127.0.0.1:11434/v1",   # Ollama default; point at your DL380p / StellAI instead
     "ai_model": "qwen2.5:7b",
     "ai_api_key": "",                              # only if your endpoint needs one
     "ai_max_steps": 24,
+    # Handoff with StellAI running on the same box/tailnet (like StellAI <-> Starseed)
+    "stellai_url": "",                             # StellAI hub base URL; empty = auto-detect
+    "stellai_autodetect": True,                    # find StellAI and borrow its model for AI testing
+    "stellai_share_alerts": True,                  # send high/critical alerts to StellAI so Stella knows
     "deepdive_engines": "auto",
     # Wardriving (phone app): your Wi-Fi names and access points, for evil-twin checks
     "my_ssids": [],

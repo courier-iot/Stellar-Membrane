@@ -225,19 +225,21 @@ VIEWS.exposure = async () => {
 
 // ---------- Testing (active, your own devices) ----------
 function aiNote(a) {
-  if (!a) return "";
-  if (a.backend === "off") return '<span class="warn">AI testing is off (Settings → AI backend).</span>';
-  if (a.backend === "claude") return a.claude ? "Using Claude Code on the hub." : '<span class="warn">Backend is set to Claude Code, but it is not installed on the hub.</span>';
-  const m = a.local_model || {};
-  return m.reachable ? `Using your own model: ${esc(m.model)} at ${esc(m.url)}.`
-    : `<span class="warn">Your model at ${esc(m.url || "?")} isn't answering — set the endpoint in Settings (Ollama, StellAI, llama.cpp).</span>`;
+  if (!a || !a.enabled) return '<span class="muted">AI automation is off.</span>';
+  const m = a.model || {};
+  const stell = a.stellai && a.stellai.stellai_found ? ` · handing off to StellAI at ${esc(a.stellai.stellai || "")}` : "";
+  return m.reachable ? `Using your own model: ${esc(m.model)} at ${esc(m.url)}${stell}.`
+    : `<span class="warn">Your model at ${esc(m.url || "?")} isn't answering — set it in Settings (Ollama, StellAI, llama.cpp), or start StellAI.</span>`;
 }
 VIEWS.testing = async () => {
   const [targets, runs, auto, cat] = await Promise.all([
     api("/api/targets"), api("/api/probe/runs?limit=40"), api("/api/automation/runs"), api("/api/probes")]);
   const probeOpts = Object.entries(cat.hub).map(([k, d]) => `<option value="${k}">${k} — ${esc(d)}</option>`).join("");
+  const on = cat.ai_ready && cat.ai_ready.enabled;
   $("#view").innerHTML = `
-  <div class="card"><h2>AI device test</h2>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">AI device test</h2>
+    <label class="small" style="display:flex;align-items:center;gap:6px">AI automation
+      <input type="checkbox" id="aiToggle" ${on ? "checked" : ""} style="width:18px;height:18px"></label></div>
     <p class="small muted">Tell it what to try against your targets. It can see what the hub and phone see, and only runs the
     bounded probes on devices you've marked as yours. ${cat.ai_ready.claude ? "" : "<span class='warn'>Claude Code is not installed on the hub — it will prepare a session folder for you to run yourself.</span>"}</p>
     <textarea id="goal" placeholder="e.g. Check my ESP32 bulb (Targets) for an open web UI or default login, and see if my tablet shares any photos without a password."></textarea>
@@ -273,6 +275,7 @@ VIEWS.testing = async () => {
     try { await runProbe(+b.dataset.run, probe); } catch (e) {}
     show("testing");
   });
+  const tog = $("#aiToggle"); if (tog) tog.onchange = async () => { await post("/api/automation/toggle", { on: tog.checked }); show("testing"); };
   $("#selfTest").onclick = async () => { $("#aiMsg").textContent = "Running pipeline self-test…"; await post("/api/probe/run", { probe: "self_loop" }); show("testing"); };
   $("#aiGo").onclick = async () => {
     const goal = $("#goal").value.trim(); if (!goal) { $("#aiMsg").textContent = "Say what to test first."; return; }
@@ -394,9 +397,10 @@ const FIELDS = [
   ["dns_upstreams", "Upstream DNS servers", "list"], ["dns_rate_alert_per_min", "Alert above lookups/min per device", "num"],
   ["blocklist_urls", "Malware blocklist URLs", "list"], ["baseline_hours", "Learning period for new-program alerts (hours)", "num"],
   ["my_ssids", "My Wi-Fi names (evil-twin watch)", "list"], ["my_bssids", "My access points (BSSIDs)", "list"],
-  ["ai_backend", "AI testing backend", ["local", "claude", "off"]],
+  ["ai_backend", "AI backend (your own model)", ["local", "off"]],
   ["ai_base_url", "Your model endpoint (OpenAI-compatible: Ollama/StellAI/llama.cpp)", "text"],
   ["ai_model", "Model name", "text"], ["ai_api_key", "Model API key (if needed)", "secret"],
+  ["stellai_url", "StellAI hub URL (blank = auto-detect)", "text"], ["stellai_autodetect", "Auto-detect StellAI & borrow its model", "bool"], ["stellai_share_alerts", "Send high alerts to StellAI", "bool"],
   ["ghidra_home", "Ghidra folder", "text"], ["jadx_path", "jadx path", "text"], ["yara_path", "yara path", "text"],
   ["java_home", "Java (JDK 21+) folder", "text"],
   ["deepdive_engines", "Deep Dive engines", ["auto", "rea", "reva", "both"]],

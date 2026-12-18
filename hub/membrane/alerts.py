@@ -6,6 +6,15 @@ from . import db
 LEVELS = ["info", "low", "medium", "high", "critical"]
 
 
+def _share(level, title, detail):
+    try:
+        from . import integration
+        import threading
+        threading.Thread(target=integration.notify_stellai, args=(level, title, detail), daemon=True).start()
+    except Exception:
+        pass
+
+
 def alert(level, category, title, detail="", device_ip="", dedupe=None, window_s=3600):
     """Record an alert unless the same dedupe key fired inside the window."""
     if dedupe:
@@ -16,10 +25,13 @@ def alert(level, category, title, detail="", device_ip="", dedupe=None, window_s
         )
         if r:
             return None
-    return db.x(
+    rid = db.x(
         "INSERT INTO alerts(ts,level,category,title,detail,device_ip,dedupe) VALUES(?,?,?,?,?,?,?)",
         (time.time(), level, category, title, detail, device_ip, dedupe or ""),
     )
+    if level in ("high", "critical"):
+        _share(level, title, detail)
+    return rid
 
 
 def upsert_finding(key, source, device_ip, severity, title, detail, fix, notify=True):

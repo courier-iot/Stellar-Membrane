@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import (__version__, agents, automation, wardrive, alerts, audit, config, db, discovery, dnsmon,
-               exposure, inspector, netutil, probes, scheduler)
+               exposure, inspector, integration, netutil, probes, scheduler)
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 app = FastAPI(title="Stellar Membrane", version=__version__, docs_url=None, redoc_url=None)
@@ -66,6 +66,7 @@ def status():
         "networks": [str(n) for n in discovery.target_networks()],
         "hub_ips": sorted(i for i in netutil.my_ips() if not i.startswith("127.")),
         "tailscale_ip": netutil.tailscale_ip(),
+        "ai": automation.tools_ready(),
         "jobs": [j for j in scheduler.jobs.values() if j["state"] == "running"],
         "inspector": inspector.tools_status(),
     }
@@ -277,6 +278,25 @@ def inspector_report(sha: str):
     if not r:
         raise HTTPException(404, "No report")
     return r
+
+
+# ---------- StellAI handoff ----------
+@app.get("/api/integration", dependencies=[A])
+def integration_status():
+    return integration.status()
+
+
+# Open feed StellAI can pull (same token). Lets Stella see Membrane's health and findings.
+@app.get("/api/integration/feed", dependencies=[A])
+def integration_feed():
+    return integration.feed()
+
+
+@app.post("/api/automation/toggle", dependencies=[A])
+async def automation_toggle(request: Request):
+    b = await request.json()
+    config.update({"ai_backend": "local" if b.get("on") else "off"})
+    return {"on": config.get("ai_backend") != "off", "ready": automation.tools_ready()}
 
 
 # ---------- environment (what the hub + phone see) ----------

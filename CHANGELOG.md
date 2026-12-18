@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.4.0
+### Added
+- AI automation on/off switch on the Testing tab (dashboard) and Test tab (phone), plus a toggle endpoint.
+- StellAI handoff: Membrane auto-detects StellAI on the machine/tailnet and borrows its model for AI testing; StellAI can pull a health/findings feed from /api/integration/feed; high alerts are sent to StellAI.
+- Deep Dive now runs on your own model, driving REA/ReVa + Ghidra when the box has the RAM, or reasoning over the triage ("light") otherwise.
+### Removed
+- All Claude connections. No Claude Code, no MCP session files, no "claude" backend — the AI features run only on your own model. (Deleted membrane_probe_mcp.py and the Claude-driven Deep Dive.)
+### Changed
+- AI backend is now local / off only; default local. Settings gains StellAI handoff options and a Deep Dive RAM threshold.
+
 ## v1.3.0
 ### Added
 - Local AI backend for the test runner: drives the probes through your own OpenAI-compatible model (Ollama, StellAI, llama.cpp, vLLM) entirely in-process on the hub — no Claude, no internet. Settings → AI backend (local / claude / off), with endpoint, model and optional key.

@@ -122,13 +122,6 @@ def yara_engine():
     return shutil.which("yara") or shutil.which("yara64")
 
 
-def claude_bin():
-    p = config.get("claude_path")
-    if p and os.path.exists(p):
-        return p
-    return shutil.which("claude")
-
-
 def reva_bin():
     cmd = config.get("reva_command") or "mcp-reva"
     return cmd if os.path.exists(cmd) else shutil.which(cmd)
@@ -169,7 +162,6 @@ def _ghidra_home():
 def tools_status():
     y = yara_engine()
     return {
-        "claude": bool(claude_bin()),
         "reva": bool(reva_bin()),
         "rea": bool(rea_script()) and bool(shutil.which("node")),
         "ghidra": bool(ghidra_headless()),
@@ -487,167 +479,15 @@ def get_report(sha):
         return json.load(f)
 
 
-# ---------- Deep Dive: REA and/or ReVa through Claude Code (on demand) ----------
-SESSIONS_DIR = os.path.join(config.DATA_DIR, "inspector", "sessions")
-
-DEEPDIVE_PROMPT = """You are helping the owner of this computer check whether a file on their own
-devices is safe. The file is `{sample}` in this folder (it was copied here from {origin}; never run it).
-Use the reverse-engineering MCP tools available ({engines}) to import and analyse it read-only.
-
-The automatic triage already found (score {score}/100, "{verdict}"):
-{reasons}
-
-Answer in plain language, in this order:
-1. What the program is and what it appears to be for.
-2. Anything it does that could harm the owner: network contacts (list hosts/IPs), data it collects,
-   persistence, hiding, privilege use, code loading, keylogging/screen capture, SMS/calls, crypto mining.
-3. A verdict: SAFE / UNSURE / SUSPICIOUS / MALICIOUS, with your confidence.
-4. What the owner should do next.
-{question}
-Do not try to execute the sample or contact any address found in it."""
-
-
-def _mcp_servers():
-    servers = {}
-    jh, gh = _java_home(), _ghidra_home()
-    rea = rea_script()
-    node = shutil.which("node")
-    if rea and node:
-        env = {"REA_ANALYSIS_PROVIDER": "ghidra"} if gh else {}
-        if gh:
-            env["GHIDRA_INSTALL_DIR"] = gh
-        if jh:
-            env["JAVA_HOME"] = jh
-        servers["REA"] = {"command": node, "args": [rea, "mcp"], "env": env}
-    pref = config.get("deepdive_engines") or "auto"
-    if pref == "reva" or (pref == "auto" and servers):
-        if pref == "reva":
-            servers.pop("REA", None)
-        else:
-            return servers
-    if pref == "rea":
-        return servers
-    reva = reva_bin()
-    if reva and gh:
-        env = {"GHIDRA_INSTALL_DIR": gh}
-        if jh:
-            env["JAVA_HOME"] = jh
-        servers["ReVa"] = {"command": reva, "args": [], "env": env}
-    return servers
-
-
-# REA also has live tools (debuggers, UI observers, emulators) that would RUN the sample. Deep dives only get
-# REA's static tools: anything marked destructive, or whose name says it starts/attaches/runs, is left out.
-LIVE_TOOL_RE = re.compile(r"(gdb|debug|observe|capture|ui_action|start_|run_|launch|install|emulat|frida|adb|exec|"
-                          r"attach|spawn|cutter_command|rizin_command|device|shell|write_|delete|patch_)")
-
-
-def _rea_static_tools(server):
-    msgs = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "membrane", "version": "1"}}},
-        {"jsonrpc": "2.0", "method": "notifications/initialized"},
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-    ]
-    data = "".join(json.dumps(m) + "\n" for m in msgs)
-    try:
-        out = subprocess.run([server["command"], *server["args"]], input=data, capture_output=True, text=True,
-                             timeout=60, env={**os.environ, **server.get("env", {})},
-                             creationflags=0x08000000 if IS_WIN else 0).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
-    for line in out.splitlines():
-        try:
-            m = json.loads(line)
-        except ValueError:
-            continue
-        if m.get("id") == 2:
-            names = []
-            for t in m.get("result", {}).get("tools", []):
-                a = t.get("annotations") or {}
-                if a.get("destructiveHint") or LIVE_TOOL_RE.search(t["name"]):
-                    continue
-                names.append(f"mcp__REA__{t['name']}")
-            return names
-    return []
-
-
-def prepare_deepdive(sha, question=""):
-    """Make a session folder: the sample (renamed so it can't be double-clicked), .mcp.json, CLAUDE.md."""
-    rep = get_report(sha) or {}
-    src = os.path.join(SAMPLES_DIR, sha + ".bin")
-    if not os.path.exists(src):
-        raise ValueError("Sample not found")
-    servers = _mcp_servers()
-    if not servers:
-        raise ValueError("Neither REA nor ReVa is installed on the hub (see Inspector > Tools).")
-    folder = os.path.join(SESSIONS_DIR, sha[:16])
-    os.makedirs(folder, exist_ok=True)
-    safe = re.sub(r"[^\w.-]", "_", rep.get("name") or "sample")[:80]
-    sample_name = f"{safe}.sample"
-    dst = os.path.join(folder, sample_name)
-    if not os.path.exists(dst):
-        shutil.copy(src, dst)
-    with open(os.path.join(folder, ".mcp.json"), "w", encoding="utf-8") as f:
-        json.dump({"mcpServers": servers}, f, indent=2)
-    allowed = []
-    if "REA" in servers:
-        allowed += _rea_static_tools(servers["REA"])
-        if not allowed:
-            servers.pop("REA")
-    if "ReVa" in servers:
-        allowed.append("mcp__ReVa")
-    if not servers:
-        raise ValueError("REA didn't start, and ReVa isn't installed.")
-    with open(os.path.join(folder, "allowed_tools.json"), "w", encoding="utf-8") as f:
-        json.dump(allowed, f)
-    prompt = DEEPDIVE_PROMPT.format(
-        sample=sample_name, origin=rep.get("origin") or "an upload", engines=", ".join(servers),
-        score=rep.get("score", "?"), verdict=rep.get("verdict", "not triaged"),
-        reasons="\n".join(f"- {r}" for r in rep.get("reasons", [])) or "- nothing stood out",
-        question=f"\nThe owner also asks: {question.strip()}\n" if question.strip() else "")
-    with open(os.path.join(folder, "CLAUDE.md"), "w", encoding="utf-8") as f:
-        f.write("# Stellar Membrane deep dive\n\n" + prompt + "\n")
-    return folder, prompt, list(servers)
-
-
+# ---------- Deep Dive (driven by your local model; see localai.py) ----------
 def start_deepdive(sha, question="", run_ai=True):
-    folder, prompt, engines = prepare_deepdive(sha, question)
-    job_id = f"dive-{sha[:12]}-{int(time.time())}"
-    jobs[job_id] = {"id": job_id, "sha256": sha, "state": "ready", "kind": "deepdive", "engines": engines,
-                    "folder": folder, "step": f"Session ready. To explore it yourself: cd \"{folder}\" && claude",
-                    "started": time.time()}
-    if run_ai:
-        if not claude_bin():
-            jobs[job_id]["step"] += "  (Claude Code isn't installed on the hub, so the automatic run was skipped.)"
-        else:
-            jobs[job_id]["state"] = "queued"
-            threading.Thread(target=_run_deepdive, args=(job_id, sha, folder, prompt, engines), daemon=True).start()
-    return job_id
-
-
-def _run_deepdive(job_id, sha, folder, prompt, engines):
-    job = jobs[job_id]
-    with _queue_lock:
-        job.update(state="running", step=f"Claude is analysing with {' + '.join(engines)} (can take a while)")
-        with open(os.path.join(folder, "allowed_tools.json"), encoding="utf-8") as f:
-            allowed = ",".join(json.load(f))
-        cmd = [claude_bin(), "-p", prompt, "--mcp-config", os.path.join(folder, ".mcp.json"),
-               "--allowedTools", allowed, "--output-format", "text"]
-        code, out = _run_tool(cmd, config.get("deepdive_timeout_min") * 60, cwd=folder)
-        text = out
-        with open(os.path.join(folder, "analysis.md"), "w", encoding="utf-8") as f:
-            f.write(text)
-        if code != 0:
-            job.update(state="error", step=f"Claude Code exited with {code}: {text[-300:]}")
-            return
-        rep = get_report(sha) or {"sha256": sha}
-        rep["deepdive"] = {"engines": engines, "finished": time.time(), "analysis": text}
-        m = re.search(r"\b(SAFE|UNSURE|SUSPICIOUS|MALICIOUS)\b", text)
-        rep["deepdive"]["verdict"] = m.group(1) if m else "see analysis"
-        with open(os.path.join(REPORTS_DIR, sha + ".json"), "w", encoding="utf-8") as f:
-            json.dump(rep, f, indent=1)
-        job.update(state="done", step="Finished", verdict=rep["deepdive"]["verdict"])
-        lvl = {"MALICIOUS": "critical", "SUSPICIOUS": "high", "UNSURE": "medium"}.get(rep["deepdive"]["verdict"], "info")
-        alerts.alert(lvl, "inspector", f"Deep dive done: {rep.get('name', sha[:12])} — {rep['deepdive']['verdict']}",
-                     text[:400])
+    """Analyse an inspected sample with your own model. REA/ReVa + Ghidra are used only if installed and the
+    box has the RAM (see deepdive_min_ram_gb); otherwise the model reasons over the triage. Never uses Claude."""
+    from . import config as _c
+    if _c.get("ai_backend") == "off":
+        jid = f"dive-off-{int(time.time())}"
+        jobs[jid] = {"id": jid, "sha256": sha, "state": "error", "kind": "deepdive",
+                     "step": "AI is turned off (Settings -> AI backend)."}
+        return jid
+    from . import localai
+    return localai.start_deepdive(sha, question)

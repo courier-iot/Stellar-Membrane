@@ -131,18 +131,15 @@ check("phone probe result recorded + alerts", db.q("SELECT ok FROM probe_runs WH
 check("environment view for the AI", set(c.get("/api/environment", headers=H).json()).issuperset({"devices", "agents", "wardrive"}))
 check("probe catalogue listed", "grab_proof" in c.get("/api/probes", headers=H).json()["hub"])
 
-# Claude-backend path prepares a boxed MCP session (force no-Claude so the test doesn't spawn a real run)
+# No Claude anywhere: turning AI off leaves a clean 'ready' run and keeps probes usable
 import membrane.automation as automation  # noqa: E402
-config.update({"ai_backend": "claude"})
-_real = inspector.claude_bin
-inspector.claude_bin = lambda: ""
+config.update({"ai_backend": "off"})
 arid = automation.start("test my own devices")
-inspector.claude_bin = _real
-import os as _os  # noqa: E402
-folder = db.q("SELECT folder FROM automation_runs WHERE id=?", (arid,), one=True)["folder"]
-mcp_cfg = _os.path.join(folder, ".mcp.json")
-check("AI session folder + mcp config written", _os.path.exists(mcp_cfg) and "membrane-probe" in open(mcp_cfg).read())
-check("AI run is listed for PC + phone", any(r["id"] == arid for r in c.get("/api/automation/runs", headers=H).json()))
+check("AI off -> run marked ready, nothing spawned", db.q("SELECT state FROM automation_runs WHERE id=?", (arid,), one=True)["state"] == "ready")
+check("tools_ready exposes no Claude", "claude" not in automation.tools_ready())
+_mcpfile = os.path.join(os.path.dirname(automation.__file__), "membrane_probe_mcp.py")
+check("the Claude MCP server file is gone", not os.path.exists(_mcpfile))
+check("toggle endpoint flips the backend", c.post("/api/automation/toggle", json={"on": True}, headers=H).json()["on"] is True)
 
 # Local-AI backend: drive the probe loop against a fake OpenAI-compatible endpoint (no Claude, no internet)
 import http.server as _h  # noqa: E402
@@ -189,6 +186,26 @@ for _ in range(50):
     time.sleep(0.1)
 check("local AI ran probes and wrote a report", row["state"] == "done" and "pipeline works" in (row["report"] or ""))
 check("local AI used the probe tool", _AI.calls >= 2)
+
+# Deep Dive now runs on the local model too (light mode here — no Ghidra in CI), no Claude
+import membrane.inspector as _insp  # noqa: E402
+_dd = _insp.get_report(sha)
+_dd_job = _insp.start_deepdive(sha, "is this safe?")
+for _ in range(60):
+    r2 = _insp.get_report(sha)
+    if r2 and r2.get("deepdive"):
+        break
+    time.sleep(0.1)
+check("deep dive ran on the local model and wrote a verdict", bool((_insp.get_report(sha) or {}).get("deepdive", {}).get("analysis")))
+check("deep dive reports which engine (light without Ghidra)", "light" in (_insp.get_report(sha) or {}).get("deepdive", {}).get("engine", ""))
+
+# StellAI handoff detection + feed
+import membrane.integration as integ  # noqa: E402
+config.update({"stellai_url": f"http://127.0.0.1:{_port}"})
+check("integration status shapes correctly", "using_brain" in integ.status())
+check("StellAI can pull a findings feed", c.get("/api/integration/feed", headers=H).json().get("app") == "stellar-membrane")
+config.update({"stellai_url": ""})
+
 config.update({"ai_backend": "off"})
 check("AI backend can be turned off", "off" in c.get("/api/probes", headers=H).json()["ai_ready"]["backend"])
 _srv.shutdown()
