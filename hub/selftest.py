@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Quick self-test of the hub (runs in GitHub Actions before the APK build). No network needed."""
+import json
 import os
 import sys
 import tempfile
@@ -130,8 +131,9 @@ check("phone probe result recorded + alerts", db.q("SELECT ok FROM probe_runs WH
 check("environment view for the AI", set(c.get("/api/environment", headers=H).json()).issuperset({"devices", "agents", "wardrive"}))
 check("probe catalogue listed", "grab_proof" in c.get("/api/probes", headers=H).json()["hub"])
 
-# AI automation prepares a boxed session (force the no-Claude path so the test doesn't spawn a real run)
+# Claude-backend path prepares a boxed MCP session (force no-Claude so the test doesn't spawn a real run)
 import membrane.automation as automation  # noqa: E402
+config.update({"ai_backend": "claude"})
 _real = inspector.claude_bin
 inspector.claude_bin = lambda: ""
 arid = automation.start("test my own devices")
@@ -141,6 +143,55 @@ folder = db.q("SELECT folder FROM automation_runs WHERE id=?", (arid,), one=True
 mcp_cfg = _os.path.join(folder, ".mcp.json")
 check("AI session folder + mcp config written", _os.path.exists(mcp_cfg) and "membrane-probe" in open(mcp_cfg).read())
 check("AI run is listed for PC + phone", any(r["id"] == arid for r in c.get("/api/automation/runs", headers=H).json()))
+
+# Local-AI backend: drive the probe loop against a fake OpenAI-compatible endpoint (no Claude, no internet)
+import http.server as _h  # noqa: E402
+import threading as _t  # noqa: E402
+
+
+class _AI(_h.BaseHTTPRequestHandler):
+    calls = 0
+
+    def _send(self, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+
+    def do_GET(self):
+        self._send({"data": [{"id": "test-model"}]})
+
+    def do_POST(self):
+        _AI.calls += 1
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if _AI.calls == 1:
+            self._send({"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "run_probe",
+                 "arguments": json.dumps({"target_id": 0, "probe": "self_loop"})}}]}}]})
+        else:
+            self._send({"choices": [{"message": {"role": "assistant",
+                "content": "Report: the testing pipeline works; no real device was touched."}}]})
+
+    def log_message(self, *a):
+        pass
+
+
+_srv = _h.HTTPServer(("127.0.0.1", 0), _AI)
+_port = _srv.server_address[1]
+_t.Thread(target=_srv.serve_forever, daemon=True).start()
+config.update({"ai_backend": "local", "ai_base_url": f"http://127.0.0.1:{_port}/v1", "ai_model": "test-model"})
+import membrane.localai as localai  # noqa: E402
+check("local model endpoint detected", localai.available())
+import membrane.automation as automation2  # noqa: E402
+arid2 = automation2.start("test the pipeline")
+for _ in range(50):
+    row = db.q("SELECT state, report FROM automation_runs WHERE id=?", (arid2,), one=True)
+    if row["state"] in ("done", "error"):
+        break
+    time.sleep(0.1)
+check("local AI ran probes and wrote a report", row["state"] == "done" and "pipeline works" in (row["report"] or ""))
+check("local AI used the probe tool", _AI.calls >= 2)
+config.update({"ai_backend": "off"})
+check("AI backend can be turned off", "off" in c.get("/api/probes", headers=H).json()["ai_ready"]["backend"])
+_srv.shutdown()
 
 score, _ = alerts.health_score()
 check("health score drops with findings", score < 100)

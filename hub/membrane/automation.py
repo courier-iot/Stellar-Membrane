@@ -34,7 +34,22 @@ report: for each target, what you found, how bad it is, and what the owner shoul
 
 
 def start(goal, by="user"):
+    import threading
     rid = db.x("INSERT INTO automation_runs(goal,state,started) VALUES(?,?,?)", (goal, "queued", time.time()))
+    backend = config.get("ai_backend")
+
+    if backend == "off":
+        db.x("UPDATE automation_runs SET state='ready', report=? WHERE id=?",
+             ("AI testing is turned off (Settings → AI backend). You can still run probes by hand.", rid))
+        return rid
+
+    if backend != "claude":
+        # default: your own model, in-process on the hub — no Claude, no internet
+        from . import localai
+        threading.Thread(target=localai.run, args=(rid, goal), daemon=True).start()
+        return rid
+
+    # optional Claude Code path
     os.makedirs(SESSIONS, exist_ok=True)
     folder = os.path.join(SESSIONS, f"run-{rid}")
     os.makedirs(folder, exist_ok=True)
@@ -54,11 +69,10 @@ def start(goal, by="user"):
 
     if not inspector.claude_bin():
         db.x("UPDATE automation_runs SET state='ready', report=? WHERE id=?",
-             (f"Session prepared. Claude Code isn't installed on the hub, so run it yourself:\n  cd {folder} && claude",
-              rid))
+             (f"Session prepared. Claude Code isn't installed on the hub, so run it yourself:\n  cd {folder} && claude\n"
+              "Or switch Settings → AI backend to 'local' to use your own model.", rid))
         return rid
 
-    import threading
     threading.Thread(target=_run, args=(rid, folder, prompt, by), daemon=True).start()
     return rid
 
@@ -82,4 +96,10 @@ def runs(limit=30):
 
 
 def tools_ready():
-    return {"claude": bool(inspector.claude_bin())}
+    backend = config.get("ai_backend")
+    out = {"backend": backend, "claude": bool(inspector.claude_bin())}
+    if backend != "claude" and backend != "off":
+        from . import localai
+        out["local_model"] = {"url": config.get("ai_base_url"), "model": config.get("ai_model"),
+                              "reachable": localai.available()}
+    return out

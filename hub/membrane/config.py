@@ -47,6 +47,13 @@ DEFAULTS = {
     "rea_script": "",                 # path to rea-agents' scripts/rea.mjs (empty = auto-detect, incl. StellAI's tools)
     "java_home": "",                  # JDK 21+ for Ghidra/REA (empty = JAVA_HOME or system)
     "deepdive_timeout_min": 30,
+    # AI-driven testing backend. "local" = your own model over an OpenAI-compatible API (Ollama, StellAI,
+    # llama.cpp, vLLM...). "claude" = Claude Code if you have it installed. "off" = no AI, probes only.
+    "ai_backend": "local",
+    "ai_base_url": "http://127.0.0.1:11434/v1",   # Ollama default; point at your DL380p / StellAI instead
+    "ai_model": "qwen2.5:7b",
+    "ai_api_key": "",                              # only if your endpoint needs one
+    "ai_max_steps": 24,
     "deepdive_engines": "auto",
     # Wardriving (phone app): your Wi-Fi names and access points, for evil-twin checks
     "my_ssids": [],

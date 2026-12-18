@@ -15,7 +15,7 @@ A self-hosted security monitor for **your own** home network, PCs and phones, bu
 | **Binary Inspector** | Runs **on demand only**. Hand it a program, APK or script and it returns hashes, embedded URLs/IPs, YARA matches, jadx for APKs and an optional Ghidra pass, with a 0–100 score and the reasons for it. |
 | **Deep Dive (AI)** | Runs **on demand only**. It hands the file to Claude Code with **REA** (default) or **ReVa**, using static tools only. The analysis is saved into the report. |
 | **Active testing (your devices)** | Point it at a device you own — a tablet, router, or hand-built ESP32 — and it runs **bounded probes**: connect, web-UI check, default-login check, MQTT anonymous check, and `grab_proof` (pulls one small file as proof of open access, then stops). Targets must be marked yours; public addresses are always refused. A `self_loop` probe tests the whole pipeline against a loopback server, touching no real device. |
-| **AI-driven testing** | Tell it in plain words what to try ("check my ESP bulb for an open web UI or default login; see if my tablet shares photos without a password"). It can see what the hub and phone see, and runs only the bounded probes against the targets you added — no shell. Works from the hub for LAN devices, and from the phone for devices only the phone can reach (an ESP on its own Wi-Fi). Reports show on the PC and the phone. |
+| **AI-driven testing** | Runs on **your own model by default** (Ollama / StellAI / llama.cpp over an OpenAI-compatible API) — no Claude and no internet. Tell it in plain words what to try ("check my ESP bulb for an open web UI or default login; see if my tablet shares photos without a password"). It can see what the hub and phone see, and runs only the bounded probes against the targets you added — no shell. Works from the hub for LAN devices, and from the phone for devices only the phone can reach (an ESP on its own Wi-Fi). Reports show on the PC and the phone. |
 | **Tailscale** | Pair the phone and hub over your tailnet so it works away from home, the same way StellAI does. The hub shows its Tailscale address for pairing. |
 
 The health score starts at 100 and drops for each open weakness. Fixed problems close themselves on the next scan.
@@ -75,6 +75,16 @@ Example goals:
 - "Run the self-test loop to prove the testing pipeline works."
 
 Rules that cannot be turned off: a target must be marked yours; active probes only run against private, Tailscale or link-local addresses (never public); `grab_proof` is size-capped and pulls one file; nothing is ever run on the target; every run is logged and shown on both the PC and the phone. The AI gets only the probe tools — no shell, no file access — and can only touch targets you added.
+
+### Runs independently
+
+The whole core — discovery, DNS/traffic, the self pen-test, exposure, agents, wardriving and the active probes — is plain Python and Kotlin on your own hardware. Nothing calls out. The only AI feature, the test runner, uses a backend you choose in **Settings → AI backend**:
+
+- **local** (default): your own model over an OpenAI-compatible endpoint. Point `ai_base_url` at Ollama (`http://127.0.0.1:11434/v1`), your StellAI/DL380p, or a llama.cpp/vLLM server, and set `ai_model`. The agent loop runs in-process on the hub; the only thing it contacts is that endpoint. Use a tool-calling model (e.g. a recent Qwen).
+- **claude**: use Claude Code if you happen to have it installed on the hub.
+- **off**: no AI at all — you still run probes by hand.
+
+The Binary Inspector's triage (YARA, Ghidra, jadx) is fully local too; only its optional Deep Dive uses REA/ReVa through Claude Code, and you can leave that unused.
 
 ### Pairing over Tailscale
 

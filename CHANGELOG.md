@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.0
+### Added
+- Local AI backend for the test runner: drives the probes through your own OpenAI-compatible model (Ollama, StellAI, llama.cpp, vLLM) entirely in-process on the hub — no Claude, no internet. Settings → AI backend (local / claude / off), with endpoint, model and optional key.
+- Dashboard + phone show which backend is active and whether your model is reachable.
+### Removed
+- The AI test no longer depends on Claude Code; it is now one optional backend among three.
+### Changed
+- Fixed the v1.2.0 APK build: added the missing `width` import in TestScreen.kt.
+- Default AI backend is "local"; AI-driven testing points at your own model out of the box.
+
 ## v1.2.0
 ### Added
 - Active testing you point at your own devices: bounded probes (connect, http_probe, default_creds, grab_proof, mqtt_probe, discover) plus a self_loop pipeline self-test. Owned-targets-only and private-addresses-only, enforced in code.
