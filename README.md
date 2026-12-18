@@ -80,7 +80,7 @@ Rules that cannot be turned off: a target must be marked yours; active probes on
 
 Everything runs on your own hardware. There is **no connection to Claude or any outside service** anywhere in the app. The AI features (device testing and Deep Dive) use **your own model** over an OpenAI-compatible API, with the whole agent loop in-process on the hub — the only thing it ever contacts is the model endpoint you point it at.
 
-- **AI switch:** flip AI automation on/off right on the Testing tab (dashboard) and Test tab (phone), or with `ai_backend` (local / off) in Settings.
+- **AI switch:** flip AI automation on/off right on the Testing tab (dashboard) and Test tab (phone). When you switch it on, a brain chooser appears — **StellAI** (auto-detected) or a **self-hosted model** you point at.
 - **Your model:** set `ai_base_url` (Ollama default `http://127.0.0.1:11434/v1`, or your DL380p / llama.cpp / vLLM) and `ai_model` to a tool-calling model such as a recent Qwen.
 - **Deep Dive** also runs on your model. It uses REA/ReVa + Ghidra only when they're installed and the box has the RAM (`deepdive_min_ram_gb`); otherwise it stays light.
 
@@ -106,16 +106,17 @@ Nothing below runs in the background. Each tool starts only for the inspection y
 | YARA | Pattern rules | Installed with the hub (`yara-python`). Add rule files to `~/.stellar-membrane/yara-rules/`. |
 | jadx | Android APKs | https://github.com/skylot/jadx/releases, then set its path in Settings (or put it on PATH) |
 | Ghidra | PC programs ("Full" inspect) | https://github.com/NationalSecurityAgency/ghidra/releases plus Java 21+, then set the folder in Settings |
-| **REA** | Deep Dive (default) | `npm i -g rea-agents` (Node 22.23.4+). StellAI's copy in its `tools/rea` folder is found automatically. Native programs also need Ghidra. |
-| ReVa | Deep Dive (backup, heavier) | `uv tool install reverse-engineering-assistant` (Ghidra 12+) |
-| Claude Code | Runs the Deep Dive | https://docs.claude.com/en/docs/claude-code |
+| **REA** | Deep Dive RE engine (default) | `npm i -g rea-agents` (Node 22.23.4+). StellAI's copy in its `tools/rea` folder is found automatically. Native programs also need Ghidra. |
+| ReVa | Deep Dive RE engine (heavier) | `uv tool install reverse-engineering-assistant` (Ghidra 12+) |
 
-**REA vs ReVa:** REA reads Android, Electron, .NET, web and firmware files itself, so it's light. It only uses Ghidra for native code. ReVa always runs Ghidra, which makes it heavier but strong on large Windows and Linux binaries. Settings → *Deep Dive engines*: `auto` (REA, or ReVa if REA is missing), `rea`, `reva` or `both`.
+Deep Dive runs on **your own model** (the same one the AI testing uses). It drives a reverse-engineering engine only when one is installed and the hub has the RAM (`deepdive_min_ram_gb`); otherwise it stays **light** and reasons over the triage. No Claude, no cloud.
+
+**REA vs ReVa:** REA reads Android, Electron, .NET, web and firmware files itself, so it's light; it only uses Ghidra for native code. ReVa always runs Ghidra — heavier, but strong on large Windows and Linux binaries. Settings → *Deep Dive RE engine*: `auto` (REA, or ReVa if REA is missing), `rea`, or `reva`.
 
 **Deep Dive safety:**
-- Claude only gets REA's static tools. Debuggers, UI observers, emulators and anything marked destructive are left out.
-- The sample is stored as `name.sample` so it can't be double-clicked.
-- Each session folder (`~/.stellar-membrane/inspector/sessions/`) holds a `CLAUDE.md` and `.mcp.json`, so you can also run `claude` there yourself and ask questions.
+- The model only gets the engine's read-only static tools. Debuggers, UI observers, emulators and anything marked destructive are left out.
+- The sample is stored as `name.sample` so it can't be double-clicked, and the model is told never to run it.
+- It only contacts the model endpoint you set (or StellAI's) — nothing else.
 
 ## Ground rules built in
 

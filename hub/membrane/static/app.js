@@ -253,7 +253,7 @@ VIEWS.testing = async () => {
       <button class="btn sm" id="srcSelfSave">Save</button></div>` : ""}
     ${src === "stellai" && !stFound ? '<div class="small warn">StellAI not detected yet — start it on this machine or set its address in Settings.</div>' : ""}` : ""}
     <p class="small muted">Tell it what to try against your targets. It can see what the hub and phone see, and only runs the
-    bounded probes on devices you've marked as yours. ${cat.ai_ready.claude ? "" : "<span class='warn'>Claude Code is not installed on the hub — it will prepare a session folder for you to run yourself.</span>"}</p>
+    bounded probes on devices you've marked as yours.</p>
     <textarea id="goal" placeholder="e.g. Check my ESP32 bulb (Targets) for an open web UI or default login, and see if my tablet shares any photos without a password."></textarea>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="aiGo">Run AI test</button>
       <button class="btn" id="selfTest">Pipeline self-test</button></div><div id="aiMsg" class="small"></div></div>
@@ -354,7 +354,7 @@ VIEWS.inspector = async () => {
       ${tool(t.jadx, "jadx (APKs)", "install jadx, set path in Settings")}${tool(t.ghidra, "Ghidra (Full)", "set Ghidra folder in Settings")}
       <hr style="border-color:var(--line)"><div class="small muted">Deep Dive (AI)</div>
       ${tool(t.rea, "REA", "npm i -g rea-agents, or let it find StellAI's copy")}${tool(t.reva, "ReVa", "optional: uv tool install reverse-engineering-assistant")}
-      ${tool(t.claude, "Claude Code", "needed for automatic deep dives")}</div></div>
+      <div class="small muted" style="margin-top:4px">Engines are optional — Deep Dive runs on your model either way (light if none installed).</div></div></div>
     ${d.jobs.length ? `<div class="card" style="margin-bottom:14px"><h2>Working on</h2>${d.jobs.map(j => `<div class="small"><b>${esc(j.state)}</b> · ${esc(j.step)}</div>`).join("")}</div>` : ""}
     <div class="card"><h2>Reports</h2><table><tr><th>File</th><th>Type</th><th>Score</th><th>Verdict</th><th>From</th><th>When</th><th></th></tr>
     ${d.reports.map(r => `<tr><td><b>${esc(r.name)}</b><div class="small muted mono">${esc(r.sha256.slice(0, 16))}…</div></td><td>${esc(r.type)}</td>
@@ -380,12 +380,11 @@ async function openReport(sha, tools) {
     <p><b class="${r.score >= 50 ? "bad" : r.score >= 20 ? "warn" : "good"}">${r.score}/100 — ${esc(r.verdict)}</b></p>
     <ul>${(r.reasons || []).map(x => `<li>${esc(x)}</li>`).join("") || "<li>Nothing stood out.</li>"}</ul>
     <p class="small mono muted">${esc(b.type)} · ${b.size} bytes · entropy ${b.entropy}<br>SHA-256 ${esc(b.hashes && b.hashes.sha256)}</p>
-    ${r.deepdive ? `<h3>Deep Dive (${esc(r.deepdive.engines.join(" + "))}) — ${esc(r.deepdive.verdict)}</h3><pre>${esc(r.deepdive.analysis)}</pre>` : ""}
-    <div class="card" style="margin:12px 0"><h3>Deep Dive with AI</h3>
-      <p class="small muted">Hands the file to Claude Code with ${tools.rea ? "REA" : ""}${tools.rea && tools.reva ? " (ReVa as backup)" : ""}${!tools.rea && tools.reva ? "ReVa" : ""}${!tools.rea && !tools.reva ? "REA or ReVa (not installed yet)" : ""}. Runs once, then stops.</p>
+    ${r.deepdive ? `<h3>Deep Dive — ${esc(r.deepdive.verdict)}</h3><p class="small muted">${esc(r.deepdive.engine || "")}${r.deepdive.model ? " · " + esc(r.deepdive.model) : ""}</p><pre>${esc(r.deepdive.analysis)}</pre>` : ""}
+    <div class="card" style="margin:12px 0"><h3>Deep Dive with your model</h3>
+      <p class="small muted">Your model studies the file${tools.rea || tools.reva ? " using " + (tools.rea ? "REA" : "ReVa") + " + Ghidra" : " from the triage (light — no RE engine installed)"}. Read-only; it never runs the file.</p>
       <textarea id="ddQ" placeholder="Anything specific to look for? (optional)"></textarea>
-      <div class="row" style="margin-top:8px"><button class="btn primary" id="ddGo">Start Deep Dive</button>
-      <button class="btn" id="ddPrep">Just prepare a session folder</button></div><div id="ddMsg" class="small"></div></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="ddGo">Start Deep Dive</button></div><div id="ddMsg" class="small"></div></div>
     ${list("Embedded URLs", b.urls)}${list("Embedded IPs", b.ips)}${list("Tor addresses", b.onions)}
     ${r.yara && r.yara.matches && r.yara.matches.length ? `<h3>YARA</h3><pre>${r.yara.matches.map(m => esc(m.rule + (m.meta && m.meta.description ? " — " + m.meta.description : ""))).join("\n")}</pre>` : ""}
     ${j && j.available ? `<h3>APK (jadx)</h3><p class="small">Package <b class="mono">${esc(j.package)}</b></p>${list("Sensitive permissions", j.dangerous_permissions)}
@@ -393,9 +392,8 @@ async function openReport(sha, tools) {
     ${g && g.available ? `<h3>Ghidra</h3><p class="small">${esc(g.format)} · ${esc(g.language)} · ${g.functions} functions · ${g.import_count} imports</p>
       ${Object.keys(g.capabilities || {}).length ? `<pre>${Object.entries(g.capabilities).map(([k, v]) => esc(k + ": " + v.slice(0, 6).join(", "))).join("\n")}</pre>` : ""}
       ${list("Interesting strings", g.interesting_strings)}${g.error ? `<p class="bad small">${esc(g.error)}</p><pre>${esc(g.log_tail)}</pre>` : ""}` : ""}`);
-  const go = async run => { try { const x = await post(`/api/inspector/deepdive/${sha}`, { question: $("#ddQ").value, run_ai: run });
-      $("#ddMsg").innerHTML = `<span class="good">${esc(x.step)}</span>`; } catch (e) { $("#ddMsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; } };
-  $("#ddGo").onclick = () => go(true); $("#ddPrep").onclick = () => go(false);
+  $("#ddGo").onclick = async () => { try { const x = await post(`/api/inspector/deepdive/${sha}`, { question: $("#ddQ").value });
+      $("#ddMsg").innerHTML = `<span class="good">${esc(x.step || "started")}</span>`; } catch (e) { $("#ddMsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; } };
 }
 
 // ---------- Settings ----------
@@ -418,9 +416,8 @@ const FIELDS = [
   ["stellai_url", "StellAI hub URL (blank = auto-detect)", "text"], ["stellai_autodetect", "Auto-detect StellAI & borrow its model", "bool"], ["stellai_share_alerts", "Send high alerts to StellAI", "bool"],
   ["ghidra_home", "Ghidra folder", "text"], ["jadx_path", "jadx path", "text"], ["yara_path", "yara path", "text"],
   ["java_home", "Java (JDK 21+) folder", "text"],
-  ["deepdive_engines", "Deep Dive engines", ["auto", "rea", "reva", "both"]],
+  ["deepdive_engines", "Deep Dive RE engine (local)", ["auto", "rea", "reva"]],
   ["rea_script", "REA rea.mjs path (empty = find it)", "text"], ["reva_command", "ReVa command", "text"],
-  ["claude_path", "Claude Code path (empty = PATH)", "text"],
 ];
 VIEWS.settings = async () => {
   const s = await api("/api/settings");

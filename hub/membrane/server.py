@@ -266,7 +266,7 @@ async def inspector_deepdive(sha: str, request: Request):
     except Exception:
         pass
     try:
-        jid = inspector.start_deepdive(sha, body.get("question", ""), bool(body.get("run_ai", True)))
+        jid = inspector.start_deepdive(sha, body.get("question", ""))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"job": jid, **inspector.jobs[jid]}

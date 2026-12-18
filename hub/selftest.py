@@ -91,7 +91,7 @@ for _ in range(50):
 rep = rep.json()
 check("triage flags miner + keylogger", rep.get("score", 0) >= 40 and rep["basic"]["type"] == "pe")
 check("deep dive refuses cleanly without REA/ReVa",
-      c.post(f"/api/inspector/deepdive/{sha}", json={"run_ai": False}, headers=H).status_code in (200, 400))
+      c.post(f"/api/inspector/deepdive/{sha}", json={}, headers=H).status_code in (200, 400))
 
 # Wardrive session upload + evil-twin check
 config.update({"my_ssids": ["HomeNet"], "my_bssids": ["aa:bb:cc:dd:ee:01"]})

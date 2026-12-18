@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.4.2
+### Added
+- Nothing
+### Removed
+- Leftover Claude-era UI: the dead "Claude Code path" setting, the "Claude Code" tool row, and the "prepare a session folder" button and its `run_ai` plumbing.
+### Changed
+- Fixed the Deep Dive results panel (it read `.engines` from the old Claude format; the local-model path writes `.engine`), so finished deep dives now display.
+- Reworded the Inspector/Deep Dive UI and README to describe running on your own model; trimmed the RE-engine options to auto/rea/reva.
+
 ## v1.4.1
 ### Added
 - When you switch AI automation on, a brain chooser appears (dashboard Testing tab and phone Test tab): use StellAI (auto-detected) or a self-hosted model you point at. StellAI handoff now detects StellAI on its default port 8092.

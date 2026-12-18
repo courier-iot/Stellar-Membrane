@@ -480,7 +480,7 @@ def get_report(sha):
 
 
 # ---------- Deep Dive (driven by your local model; see localai.py) ----------
-def start_deepdive(sha, question="", run_ai=True):
+def start_deepdive(sha, question=""):
     """Analyse an inspected sample with your own model. REA/ReVa + Ghidra are used only if installed and the
     box has the RAM (see deepdive_min_ram_gb); otherwise the model reasons over the triage. Never uses Claude."""
     from . import config as _c
