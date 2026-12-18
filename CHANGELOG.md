@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.0
+### Added
+- Active testing you point at your own devices: bounded probes (connect, http_probe, default_creds, grab_proof, mqtt_probe, discover) plus a self_loop pipeline self-test. Owned-targets-only and private-addresses-only, enforced in code.
+- AI-driven testing: describe what to try and Claude Code runs the probes through a boxed MCP tool server (membrane_probe_mcp.py) — no shell, only your targets. Reports saved and shown on PC and phone.
+- The AI/phone can now see what the hub and phone see via a consolidated environment view.
+- Targets manager on the dashboard (Testing tab) and the phone (Test tab); phone-side probe runner for devices only the phone can reach (e.g. an ESP on its own Wi-Fi); phone drains AI/scheduled probe tasks.
+- Tailscale: hub reports its tailnet address for pairing phones from anywhere, like StellAI.
+### Removed
+- Nothing
+### Changed
+- Phone navigation adds a Test tab (now 7 tabs).
+
 ## v1.1.0
 ### Added
 - Phone wardriving (Drive tab): Wi-Fi (2.4/5/6 GHz), BLE, classic Bluetooth and cell towers with GPS-only location, written as WiGLE CSV 1.6 in a foreground service.

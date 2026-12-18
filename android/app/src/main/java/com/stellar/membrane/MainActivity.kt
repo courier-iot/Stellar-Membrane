@@ -157,13 +157,13 @@ fun CoroutineScope.io(onError: (String) -> Unit, block: suspend () -> Unit) = la
 @Composable
 fun App(sharedUri: Uri?, clearShared: () -> Unit) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf(if (HubClient(ctx).configured) 0 else 5) }
+    var tab by remember { mutableStateOf(if (HubClient(ctx).configured) 0 else 6) }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    LaunchedEffect(sharedUri) { if (sharedUri != null) tab = 4 }
-    val tabs = listOf("Home" to "✦", "Alerts" to "⚠", "Devices" to "◈", "Drive" to "◎", "Phone" to "▣", "Settings" to "⚙")
+    LaunchedEffect(sharedUri) { if (sharedUri != null) tab = 5 }
+    val tabs = listOf("Home" to "✦", "Alerts" to "⚠", "Devices" to "◈", "Test" to "◎", "Drive" to "◍", "Phone" to "▣", "Settings" to "⚙")
     Box(Modifier.fillMaxSize().background(Space)) {
         Starfield()
         Scaffold(containerColor = Color.Transparent, bottomBar = {
@@ -183,8 +183,9 @@ fun App(sharedUri: Uri?, clearShared: () -> Unit) {
                     0 -> OverviewScreen()
                     1 -> AlertsScreen()
                     2 -> DevicesScreen()
-                    3 -> WardriveScreen()
-                    4 -> PhoneScreen(sharedUri, clearShared)
+                    3 -> TestScreen()
+                    4 -> WardriveScreen()
+                    5 -> PhoneScreen(sharedUri, clearShared)
                     else -> SettingsScreen { tab = 0 }
                 }
             }

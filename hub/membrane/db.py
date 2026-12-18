@@ -81,6 +81,44 @@ CREATE TABLE IF NOT EXISTS traffic (
 );
 CREATE INDEX IF NOT EXISTS idx_traffic ON traffic(agent_id, ts);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS targets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT,
+    address TEXT,
+    kind TEXT DEFAULT 'device',
+    runner TEXT DEFAULT 'hub',          -- 'hub' or an agent_id (phone/PC that can reach it)
+    owned INTEGER DEFAULT 0,            -- user asserts this is theirs; active tests require it
+    creds TEXT DEFAULT '',             -- optional extra default login to try, "user:pass"
+    notes TEXT DEFAULT '',
+    created REAL,
+    last_run REAL
+);
+CREATE TABLE IF NOT EXISTS probe_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id INTEGER,
+    target_name TEXT,
+    probe TEXT,
+    runner TEXT,
+    state TEXT DEFAULT 'running',       -- running | done | error | queued
+    ok INTEGER DEFAULT 0,              -- did the probe reach/prove something
+    started REAL,
+    finished REAL,
+    summary TEXT DEFAULT '',
+    detail TEXT DEFAULT '{}',
+    evidence TEXT DEFAULT '',
+    by TEXT DEFAULT 'user'             -- user | ai | schedule
+);
+CREATE INDEX IF NOT EXISTS idx_probe_runs ON probe_runs(started);
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal TEXT,
+    engines TEXT,
+    state TEXT DEFAULT 'running',
+    started REAL,
+    finished REAL,
+    folder TEXT,
+    report TEXT DEFAULT ''
+);
 """
 
 

@@ -86,7 +86,8 @@ VIEWS.overview = async () => {
     <button class="btn" id="bDisc">Sweep for devices</button><button class="btn" id="bAudit">Self pen-test (all devices)</button>
     <button class="btn" id="bExp">Check what the internet sees</button></div>
     <div class="small muted">Watching ${st.networks.map(esc).join(", ") || "no network found"} from ${st.hub_ips.map(esc).join(", ")}.
-    Point your router's DNS at the hub's IP to see every device's lookups.</div></div>
+    Point your router's DNS at the hub's IP to see every device's lookups.
+    ${st.tailscale_ip ? "<br>Tailscale: pair phones anywhere with <b class='mono'>" + esc(st.tailscale_ip) + ":" + (st.dns.port && 8787) + "</b> — use <b class='mono'>" + esc(st.tailscale_ip) + ":8787</b>." : "<br>Install Tailscale on the hub and your phone to pair from anywhere (like StellAI)."}</div></div>
   <div class="card" style="margin-top:14px"><h2>Latest alerts</h2>${al.map(alertRow).join("") || '<p class="muted">Quiet skies. ✦</p>'}</div>`;
   $("#bDisc").onclick = () => scan("discovery"); $("#bAudit").onclick = () => scan("audit"); $("#bExp").onclick = () => scan("exposure");
 };
@@ -221,6 +222,80 @@ VIEWS.exposure = async () => {
       : '<p class="good">No UPnP router answered (UPnP is probably off — good).</p>'}</div>`;
   $("#bExp").onclick = () => scan("exposure");
 };
+
+// ---------- Testing (active, your own devices) ----------
+VIEWS.testing = async () => {
+  const [targets, runs, auto, cat] = await Promise.all([
+    api("/api/targets"), api("/api/probe/runs?limit=40"), api("/api/automation/runs"), api("/api/probes")]);
+  const probeOpts = Object.entries(cat.hub).map(([k, d]) => `<option value="${k}">${k} — ${esc(d)}</option>`).join("");
+  $("#view").innerHTML = `
+  <div class="card"><h2>AI device test</h2>
+    <p class="small muted">Tell it what to try against your targets. It can see what the hub and phone see, and only runs the
+    bounded probes on devices you've marked as yours. ${cat.ai_ready.claude ? "" : "<span class='warn'>Claude Code is not installed on the hub — it will prepare a session folder for you to run yourself.</span>"}</p>
+    <textarea id="goal" placeholder="e.g. Check my ESP32 bulb (Targets) for an open web UI or default login, and see if my tablet shares any photos without a password."></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn primary" id="aiGo">Run AI test</button>
+      <button class="btn" id="selfTest">Pipeline self-test</button></div><div id="aiMsg" class="small"></div></div>
+
+  <div class="card"><div class="row"><h2 style="margin:0">Targets</h2><button class="btn sm" id="addT">Add target</button></div>
+    <p class="small muted">Only devices you own or have permission to test. Active probes refuse anything not marked yours, and never touch public addresses.</p>
+    <table><tr><th>Name</th><th>Address</th><th>Kind</th><th>Runs from</th><th>Mine</th><th>Last</th><th>Test</th><th></th></tr>
+    ${targets.map(t => `<tr><td><b>${esc(t.name)}</b></td><td class="mono small">${esc(t.address)}</td><td>${esc(t.kind)}</td>
+      <td class="small">${t.runner === "hub" ? "Hub" : esc(t.runner)}</td><td>${t.owned ? '<span class="good">yes</span>' : '<span class="bad">no</span>'}</td>
+      <td class="small muted">${ago(t.last_run)}</td>
+      <td><select data-rp="${t.id}">${probeOpts}</select> <button class="btn sm" data-run="${t.id}">Run</button></td>
+      <td><button class="btn sm" data-edit="${t.id}">Edit</button></td></tr>`).join("") || '<tr><td colspan="8" class="muted">No targets yet.</td></tr>'}
+    </table></div>
+
+  <div class="card"><h2>Recent tests</h2><table><tr><th>Target</th><th>Probe</th><th>By</th><th>Result</th><th>When</th></tr>
+    ${runs.map(r => `<tr><td>${esc(r.target_name)}</td><td class="mono small">${esc(r.probe)}</td><td class="small muted">${esc(r.by)}</td>
+      <td class="small ${r.summary && (r.summary.includes("WEAK") || r.summary.includes("PROVED")) ? "bad" : r.ok ? "" : "muted"}">${esc((r.summary || r.state || "").slice(0, 150))}</td>
+      <td class="small muted">${ago(r.started)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">No tests run yet.</td></tr>'}</table></div>
+
+  ${auto.length ? `<div class="card"><h2>AI test reports</h2>${auto.map(a => `<div style="margin-bottom:10px">
+    <div class="small"><b>${esc(a.state)}</b> · ${ago(a.started)} — ${esc(a.goal)}</div>
+    ${a.report ? `<pre>${esc(a.report)}</pre>` : '<span class="small muted">running…</span>'}</div>`).join("")}</div>` : ""}`;
+
+  const runProbe = async (tid, probe) => {
+    const r = await post("/api/probe/run", { target_id: tid, probe });
+    return r.queued ? r.note : (r.result ? r.result.summary : "started");
+  };
+  $("#view").querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
+    const probe = $(`[data-rp="${b.dataset.run}"]`).value;
+    b.textContent = "…";
+    try { await runProbe(+b.dataset.run, probe); } catch (e) {}
+    show("testing");
+  });
+  $("#selfTest").onclick = async () => { $("#aiMsg").textContent = "Running pipeline self-test…"; await post("/api/probe/run", { probe: "self_loop" }); show("testing"); };
+  $("#aiGo").onclick = async () => {
+    const goal = $("#goal").value.trim(); if (!goal) { $("#aiMsg").textContent = "Say what to test first."; return; }
+    try { const r = await post("/api/automation/run", { goal }); $("#aiMsg").innerHTML = '<span class="good">AI test started — report appears below and on your phone.</span>'; setTimeout(() => show("testing"), 2000); }
+    catch (e) { $("#aiMsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  };
+  $("#addT").onclick = () => editTarget({ id: 0, name: "", address: "", kind: "esp32", runner: "hub", owned: 0, creds: "" }, targets);
+  $("#view").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editTarget(targets.find(t => t.id == b.dataset.edit), targets));
+};
+async function editTarget(t, all) {
+  const agents = await api("/api/agents").catch(() => []);
+  const runnerOpts = ['<option value="hub">Hub (on your LAN)</option>']
+    .concat(agents.map(a => `<option value="${esc(a.agent_id)}" ${t.runner === a.agent_id ? "selected" : ""}>${esc(a.hostname)} (${esc(a.kind)})</option>`)).join("");
+  modal(`<h2>${t.id ? "Edit" : "Add"} target</h2><div class="settings-grid">
+    <label>Name</label><input id="tN" value="${esc(t.name)}">
+    <label>Address (IP, host, or esp's own IP)</label><input id="tA" value="${esc(t.address)}" placeholder="192.168.1.50 or 192.168.4.1">
+    <label>Kind</label><input id="tK" value="${esc(t.kind)}">
+    <label>Runs from</label><select id="tR">${runnerOpts}</select>
+    <label>This device is mine / I may test it</label><select id="tO"><option value="1" ${t.owned ? "selected" : ""}>Yes</option><option value="0" ${t.owned ? "" : "selected"}>No</option></select>
+    <label>Extra default login to try (user:pass, optional)</label><input id="tC" value="${esc(t.creds || "")}"></div>
+    <p class="small muted">Pick a phone/PC under “Runs from” for a device only it can reach — e.g. an ESP on its own Wi-Fi.</p>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="tSave">Save</button>${t.id ? '<button class="btn danger" id="tDel">Delete</button>' : ""}</div>`);
+  $("#tSave").onclick = async () => {
+    const body = { name: $("#tN").value, address: $("#tA").value, kind: $("#tK").value, runner: $("#tR").value,
+      owned: $("#tO").value === "1", creds: $("#tC").value };
+    if (t.id) await api(`/api/targets/${t.id}`, { method: "PATCH", body: JSON.stringify(body) });
+    else await post("/api/targets", body);
+    $("#modal").classList.add("hidden"); show("testing");
+  };
+  if (t.id) $("#tDel").onclick = async () => { await api(`/api/targets/${t.id}`, { method: "DELETE" }); $("#modal").classList.add("hidden"); show("testing"); };
+}
 
 // ---------- Wardrive ----------
 VIEWS.wardrive = async () => {

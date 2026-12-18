@@ -30,7 +30,10 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val ctx = applicationContext
         val hub = HubClient(ctx)
         if (!hub.configured) return@withContext Result.success()
-        runCatching { hub.report(PhoneCheck.report(ctx)) }
+        runCatching {
+            val res = hub.report(PhoneCheck.report(ctx))
+            drainProbeTasks(ctx, hub, res.optJSONArray("tasks"))
+        }
         val since = Prefs.lastAlertTs(ctx)
         val alerts = runCatching { hub.alerts(since).objects() }.getOrElse { return@withContext Result.retry() }
         var newest = since
@@ -46,6 +49,23 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
 
     companion object {
         const val CHANNEL = "membrane_alerts"
+
+        /** Run any probe tasks the hub queued for this phone (AI-driven or scheduled) and report back. */
+        fun drainProbeTasks(ctx: Context, hub: HubClient, tasks: org.json.JSONArray?) {
+            if (tasks == null) return
+            for (i in 0 until tasks.length()) {
+                val t = tasks.optJSONObject(i) ?: continue
+                if (t.optString("type") != "probe") continue
+                val (ok, summary, detail) = runCatching {
+                    ProbeRunner.run(ctx, t.optString("probe"), t.optString("address"), t.optInt("owned") == 1,
+                        t.optJSONObject("params") ?: org.json.JSONObject())
+                }.getOrElse { Triple(false, "probe failed: ${it.message}", org.json.JSONObject()) }
+                runCatching {
+                    hub.reportProbe(org.json.JSONObject().put("run_id", t.optInt("run_id"))
+                        .put("ok", ok).put("summary", summary).put("detail", detail))
+                }
+            }
+        }
 
         fun schedule(ctx: Context) {
             val wm = WorkManager.getInstance(ctx)

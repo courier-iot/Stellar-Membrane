@@ -93,6 +93,18 @@ class HubClient(private val base: String, private val token: String) {
 
     fun myNetworks() = JSONObject(get("/api/wardrive/mine"))
 
+    // active testing
+    fun targets() = JSONArray(get("/api/targets"))
+    fun addTarget(body: JSONObject) = JSONObject(send("/api/targets", body))
+    fun editTarget(id: Int, body: JSONObject) = send("/api/targets/$id", body, "PATCH")
+    fun deleteTarget(id: Int) = send("/api/targets/$id", JSONObject(), "DELETE")
+    fun probeCatalogue() = JSONObject(get("/api/probes"))
+    fun probeRuns() = JSONArray(get("/api/probe/runs?limit=60"))
+    fun runProbe(body: JSONObject) = JSONObject(send("/api/probe/run", body))
+    fun reportProbe(body: JSONObject) = send("/api/probe/result", body)
+    fun automationRun(goal: String) = JSONObject(send("/api/automation/run", JSONObject().put("goal", goal)))
+    fun automationRuns() = JSONArray(get("/api/automation/runs"))
+
     fun status() = JSONObject(get("/api/status"))
     fun alerts(since: Double = 0.0) = JSONArray(get("/api/alerts?limit=200&since=$since"))
     fun findings() = JSONArray(get("/api/findings"))

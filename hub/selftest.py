@@ -110,6 +110,38 @@ check("session listed + downloadable", c.get("/api/wardrive", headers=H).json()[
 check("phone live event becomes alert", c.post("/api/wardrive/event", json={"level": "high", "title": "A Tile seems to be travelling with you"}, headers=H).status_code == 200
       and any("Tile" in a["title"] for a in c.get("/api/alerts", headers=H).json()))
 
+# Active-testing: self_loop, ownership + public refusals, and the probe MCP shape
+import membrane.probes as probes  # noqa: E402
+rid = probes.run({"id": 0, "name": "self", "address": "", "owned": 1}, "self_loop")
+check("self_loop probe passes", db.q("SELECT ok FROM probe_runs WHERE id=?", (rid,), one=True)["ok"] == 1)
+tid = c.post("/api/targets", json={"name": "bulb", "address": "192.168.9.9", "owned": False}, headers=H).json()["id"]
+r = c.post("/api/probe/run", json={"target_id": tid, "probe": "connect"}, headers=H).json()["result"]
+check("unowned target refused", r["state"] == "error" and "yours" in r["summary"])
+c.patch(f"/api/targets/{tid}", json={"owned": True, "address": "8.8.8.8"}, headers=H)
+r = c.post("/api/probe/run", json={"target_id": tid, "probe": "connect"}, headers=H).json()["result"]
+check("public address refused", r["state"] == "error" and "private" in r["summary"])
+c.patch(f"/api/targets/{tid}", json={"runner": "android-test"}, headers=H)
+q = c.post("/api/probe/run", json={"target_id": tid, "probe": "connect"}, headers=H).json()
+check("phone target is queued to the agent", q.get("queued") is True)
+tasks = c.post("/api/agent/report", json=phone, headers=H).json()["tasks"]
+check("phone receives the probe task", any(t.get("type") == "probe" for t in tasks))
+c.post("/api/probe/result", json={"run_id": q["run_id"], "ok": True, "summary": "PROVED ACCESS: got a file"}, headers=H)
+check("phone probe result recorded + alerts", db.q("SELECT ok FROM probe_runs WHERE id=?", (q["run_id"],), one=True)["ok"] == 1)
+check("environment view for the AI", set(c.get("/api/environment", headers=H).json()).issuperset({"devices", "agents", "wardrive"}))
+check("probe catalogue listed", "grab_proof" in c.get("/api/probes", headers=H).json()["hub"])
+
+# AI automation prepares a boxed session (force the no-Claude path so the test doesn't spawn a real run)
+import membrane.automation as automation  # noqa: E402
+_real = inspector.claude_bin
+inspector.claude_bin = lambda: ""
+arid = automation.start("test my own devices")
+inspector.claude_bin = _real
+import os as _os  # noqa: E402
+folder = db.q("SELECT folder FROM automation_runs WHERE id=?", (arid,), one=True)["folder"]
+mcp_cfg = _os.path.join(folder, ".mcp.json")
+check("AI session folder + mcp config written", _os.path.exists(mcp_cfg) and "membrane-probe" in open(mcp_cfg).read())
+check("AI run is listed for PC + phone", any(r["id"] == arid for r in c.get("/api/automation/runs", headers=H).json()))
+
 score, _ = alerts.health_score()
 check("health score drops with findings", score < 100)
 check("audit rules loaded", 2375 in audit.RULES and len(audit.COMMON_PORTS) > 100)

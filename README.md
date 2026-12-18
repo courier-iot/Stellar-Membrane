@@ -14,6 +14,9 @@ A self-hosted security monitor for **your own** home network, PCs and phones, bu
 | **Wardriving (phone)** | Logs Wi-Fi on all bands, BLE, classic Bluetooth and cell towers with GPS position to **WiGLE CSV 1.6**. Location is GPS only, with no Google location services. You get a live radar, a channel analyzer, privacy zones (nothing is logged near home), an exclude list, and support for `_nomap`/`_optout`. Sessions can be shared, uploaded to WiGLE, or sent to the hub. It warns about **evil twins** of your networks and **item trackers moving with you** (AirTag/Find My, Tile, SmartTag, Chipolo). It never connects to anything. |
 | **Binary Inspector** | Runs **on demand only**. Hand it a program, APK or script and it returns hashes, embedded URLs/IPs, YARA matches, jadx for APKs and an optional Ghidra pass, with a 0–100 score and the reasons for it. |
 | **Deep Dive (AI)** | Runs **on demand only**. It hands the file to Claude Code with **REA** (default) or **ReVa**, using static tools only. The analysis is saved into the report. |
+| **Active testing (your devices)** | Point it at a device you own — a tablet, router, or hand-built ESP32 — and it runs **bounded probes**: connect, web-UI check, default-login check, MQTT anonymous check, and `grab_proof` (pulls one small file as proof of open access, then stops). Targets must be marked yours; public addresses are always refused. A `self_loop` probe tests the whole pipeline against a loopback server, touching no real device. |
+| **AI-driven testing** | Tell it in plain words what to try ("check my ESP bulb for an open web UI or default login; see if my tablet shares photos without a password"). It can see what the hub and phone see, and runs only the bounded probes against the targets you added — no shell. Works from the hub for LAN devices, and from the phone for devices only the phone can reach (an ESP on its own Wi-Fi). Reports show on the PC and the phone. |
+| **Tailscale** | Pair the phone and hub over your tailnet so it works away from home, the same way StellAI does. The hub shows its Tailscale address for pairing. |
 
 The health score starts at 100 and drops for each open weakness. Fixed problems close themselves on the next scan.
 
@@ -57,6 +60,25 @@ Set your **router's DNS server** to the hub PC's IP. Devices keep working normal
 - In **Drive → Setup → My networks**, tap **Add the Wi-Fi I'm on**. You can also tap a network in the Live list and mark it as yours, or fill in **Settings → My Wi-Fi names** on the hub and use **Get from hub**.
 - Add a **privacy zone** at home before uploading anything to WiGLE.
 - Files are named `YYYY-MM-DD_<id>_ms__N.csv`, the same pattern as wardriver rev3.
+
+## Active testing & automation (homelab)
+
+This is for building and checking **your own** homelab and hand-built devices.
+
+1. In **Testing** (dashboard) or the **Test** tab (phone), add a **target**: a name, its address, and tick **this device is mine**. For a device only your phone can reach (an ESP serving its own Wi-Fi at `192.168.4.1`), set **Runs from → this phone**; otherwise leave it on the hub.
+2. Run a single probe, or type a goal and let the **AI test** choose probes for you.
+3. Probes: `connect`, `http_probe`, `default_creds`, `grab_proof` (one file, then stop), `mqtt_probe`, `discover`, and `self_loop` (pipeline self-test).
+
+Example goals:
+- "Check my ESP32 bulb at 192.168.4.1 for an open web UI or a default admin login."
+- "See if my tablet at 192.168.1.40 shares any photos over HTTP without a password — grab one as proof and stop."
+- "Run the self-test loop to prove the testing pipeline works."
+
+Rules that cannot be turned off: a target must be marked yours; active probes only run against private, Tailscale or link-local addresses (never public); `grab_proof` is size-capped and pulls one file; nothing is ever run on the target; every run is logged and shown on both the PC and the phone. The AI gets only the probe tools — no shell, no file access — and can only touch targets you added.
+
+### Pairing over Tailscale
+
+Install Tailscale on the hub PC and your phone (as with StellAI). The hub shows its `100.x` address on the Overview; use `http://100.x.x.x:8787` as the hub address in the phone's Settings. Then the phone reaches the hub, and can be told to test devices, from anywhere.
 
 ## Binary Inspector tools (optional, all free)
 

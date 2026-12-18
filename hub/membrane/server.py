@@ -1,4 +1,5 @@
 """HTTP API + dashboard for the hub."""
+import json
 import os
 import secrets
 import time
@@ -7,7 +8,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, agents, wardrive, alerts, audit, config, db, discovery, dnsmon, exposure, inspector, netutil, scheduler
+from . import (__version__, agents, automation, wardrive, alerts, audit, config, db, discovery, dnsmon,
+               exposure, inspector, netutil, probes, scheduler)
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 app = FastAPI(title="Stellar Membrane", version=__version__, docs_url=None, redoc_url=None)
@@ -63,6 +65,7 @@ def status():
         "dns": {**dnsmon.status, "blocklist_size": db.kv_get("blocklist_size", 0)},
         "networks": [str(n) for n in discovery.target_networks()],
         "hub_ips": sorted(i for i in netutil.my_ips() if not i.startswith("127.")),
+        "tailscale_ip": netutil.tailscale_ip(),
         "jobs": [j for j in scheduler.jobs.values() if j["state"] == "running"],
         "inspector": inspector.tools_status(),
     }
@@ -274,6 +277,129 @@ def inspector_report(sha: str):
     if not r:
         raise HTTPException(404, "No report")
     return r
+
+
+# ---------- environment (what the hub + phone see) ----------
+@app.get("/api/environment", dependencies=[A])
+def environment():
+    return {
+        "networks": [str(n) for n in discovery.target_networks()],
+        "hub_ips": sorted(i for i in netutil.my_ips() if not i.startswith("127.")),
+        "tailscale_ip": netutil.tailscale_ip(),
+        "devices": db.q("SELECT ip, mac, name, hostname, kind, online, trusted, open_ports FROM devices ORDER BY ip"),
+        "agents": db.q("SELECT agent_id, kind, hostname, ip, platform, last_seen FROM agents ORDER BY last_seen DESC"),
+        "wardrive": wardrive.sessions()[:5],
+        "recent_alerts": db.q("SELECT ts, level, category, title FROM alerts ORDER BY ts DESC LIMIT 20"),
+    }
+
+
+# ---------- targets + active probes ----------
+@app.get("/api/targets", dependencies=[A])
+def get_targets():
+    return db.q("SELECT * FROM targets ORDER BY name")
+
+
+@app.post("/api/targets", dependencies=[A])
+async def add_target(request: Request):
+    b = await request.json()
+    tid = db.x("INSERT INTO targets(name,address,kind,runner,owned,creds,notes,created) VALUES(?,?,?,?,?,?,?,?)",
+               (b.get("name", "device"), b.get("address", ""), b.get("kind", "device"), b.get("runner", "hub"),
+                1 if b.get("owned") else 0, b.get("creds", ""), b.get("notes", ""), db.now()))
+    return db.q("SELECT * FROM targets WHERE id=?", (tid,), one=True)
+
+
+@app.patch("/api/targets/{tid}", dependencies=[A])
+async def edit_target(tid: int, request: Request):
+    b = await request.json()
+    for k in ("name", "address", "kind", "runner", "owned", "creds", "notes"):
+        if k in b:
+            db.x(f"UPDATE targets SET {k}=? WHERE id=?", (1 if k == "owned" and b[k] else (0 if k == "owned" else b[k]), tid))
+    return db.q("SELECT * FROM targets WHERE id=?", (tid,), one=True)
+
+
+@app.delete("/api/targets/{tid}", dependencies=[A])
+def del_target(tid: int):
+    db.x("DELETE FROM targets WHERE id=?", (tid,))
+    return {"ok": True}
+
+
+@app.post("/api/probe/run", dependencies=[A])
+async def probe_run(request: Request):
+    b = await request.json()
+    probe = b.get("probe", "")
+    by = b.get("by", "user")
+    params = b.get("params", {})
+    # self_loop and discover don't need a real target
+    if probe in ("self_loop", "discover") and not b.get("target_id"):
+        t = {"id": 0, "name": probe, "address": "", "owned": 1}
+        rid = probes.run(t, probe, params, by)
+        return {"run_id": rid, "result": db.q("SELECT * FROM probe_runs WHERE id=?", (rid,), one=True)}
+    t = db.q("SELECT * FROM targets WHERE id=?", (b.get("target_id"),), one=True)
+    if not t:
+        raise HTTPException(404, "No such target")
+    if t["runner"] == "hub":
+        rid = probes.run(t, probe, params, by)
+        return {"run_id": rid, "result": db.q("SELECT * FROM probe_runs WHERE id=?", (rid,), one=True)}
+    # runs on a phone/PC that can reach it: queue a task and let the agent report back
+    if probe not in probes.PHONE_PROBES:
+        raise HTTPException(400, f"'{probe}' can only run from the hub; set this target's runner to Hub")
+    # local=True: the phone is about to run it itself right now, so just open a run to report into.
+    state = "running" if b.get("local") else "queued"
+    rid = db.x("INSERT INTO probe_runs(target_id,target_name,probe,runner,state,started,by) VALUES(?,?,?,?,?,?,?)",
+               (t["id"], t["name"], probe, t["runner"], state, db.now(), by))
+    if not b.get("local"):
+        agents.queue_task(t["runner"], {"type": "probe", "run_id": rid, "probe": probe,
+                                        "address": t["address"], "owned": t["owned"], "params": params})
+    return {"run_id": rid, "queued": not b.get("local"),
+            "target": {"address": t["address"], "owned": t["owned"]},
+            "note": "Sent to the phone; it will run it and report back." if not b.get("local") else "running on this phone"}
+
+
+@app.post("/api/probe/result", dependencies=[A])
+async def probe_result(request: Request):
+    b = await request.json()
+    rid = b.get("run_id")
+    row = db.q("SELECT * FROM probe_runs WHERE id=?", (rid,), one=True)
+    if not row:
+        raise HTTPException(404, "No such run")
+    summ = str(b.get("summary", ""))[:300]
+    db.x("UPDATE probe_runs SET state='done', ok=?, finished=?, summary=?, detail=? WHERE id=?",
+         (1 if b.get("ok") else 0, db.now(), summ, json.dumps(b.get("detail", {}))[:200000], rid))
+    if b.get("ok") and any(w in summ for w in ("WEAK", "PROVED")):
+        alerts.alert("high", "test", f"{row['target_name']}: {summ.split(':')[0]}", summ,
+                     dedupe=f"probe:{row['target_id']}:{row['probe']}", window_s=3600)
+    return {"ok": True}
+
+
+@app.get("/api/probe/runs", dependencies=[A])
+def probe_runs(id: int = 0, limit: int = 60):
+    if id:
+        return db.q("SELECT * FROM probe_runs WHERE id=?", (id,))
+    return db.q("SELECT * FROM probe_runs ORDER BY started DESC LIMIT ?", (min(limit, 500),))
+
+
+@app.get("/api/probes", dependencies=[A])
+def list_probes():
+    return {"hub": {k: v[1] for k, v in probes.HUB_PROBES.items()}, "phone": sorted(probes.PHONE_PROBES),
+            "ai_ready": automation.tools_ready()}
+
+
+# ---------- AI-driven testing ----------
+@app.post("/api/automation/run", dependencies=[A])
+async def automation_run(request: Request):
+    b = await request.json()
+    goal = (b.get("goal") or "").strip()
+    if not goal:
+        raise HTTPException(400, "Say what to test")
+    rid = automation.start(goal, b.get("by", "user"))
+    return {"run_id": rid, "run": db.q("SELECT id,goal,state,started FROM automation_runs WHERE id=?", (rid,), one=True)}
+
+
+@app.get("/api/automation/runs", dependencies=[A])
+def automation_runs():
+    return automation.runs()
+
+
 
 
 # ---------- wardriving (phone) ----------

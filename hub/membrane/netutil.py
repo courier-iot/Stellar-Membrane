@@ -119,3 +119,25 @@ def reverse_name(ip, timeout=1.0):
         return ""
     finally:
         socket.setdefaulttimeout(old)
+
+
+def tailscale_ip():
+    """This machine's Tailscale 100.64/10 address, if the tailnet is up. Empty otherwise."""
+    import shutil, subprocess
+    ts = shutil.which("tailscale")
+    if ts:
+        try:
+            out = subprocess.run([ts, "ip", "-4"], capture_output=True, text=True, timeout=5).stdout.strip()
+            if out:
+                return out.splitlines()[0].strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for addrs in psutil.net_if_addrs().values():
+        for a in addrs:
+            if a.family == socket.AF_INET:
+                try:
+                    if ipaddress.ip_address(a.address) in ipaddress.ip_network("100.64.0.0/10"):
+                        return a.address
+                except ValueError:
+                    pass
+    return ""
